@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+
+# Tooling
+.pytest_cache/
+.ipynb_checkpoints/
+.vscode/
+.idea/
+
+# Trained model files are rebuilt by the training script, not committed
+models/*.joblib
