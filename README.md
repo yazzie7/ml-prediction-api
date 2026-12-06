@@ -9,7 +9,7 @@ The model predicts median house values from the
 
 - [x] Project structure and dependencies (src/ layout, pytest)
 - [x] Data loading and reproducible train/test split (`ml_api.data`)
-- [ ] Training pipeline (preprocessing + model) with evaluation metrics
+- [x] Training pipeline (preprocessing + model) with evaluation metrics (`ml_api.train`)
 - [ ] Save/load the trained model artifact
 - [ ] FastAPI app with `/health` and `/predict` endpoints and input validation
 - [ ] API tests with FastAPI's TestClient
@@ -22,6 +22,7 @@ The model predicts median house values from the
 ```bash
 pip install -r requirements.txt
 python -m pytest -q
+PYTHONPATH=src python -m ml_api.train   # train and print test-set metrics
 ```
 
 Tests use a small synthetic dataset, so they run offline. The real dataset is
