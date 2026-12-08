@@ -1,11 +1,14 @@
+import runpy
+import sys
+
 import numpy as np
 import pandas as pd
 import pytest
 
-from ml_api import train
+from ml_api import data, train
 from ml_api.data import train_test_data
+from ml_api.model_store import load_model
 from ml_api.train import (
-    add_ratio_features,
     build_pipeline,
     evaluate,
     train_and_evaluate,
@@ -20,21 +23,6 @@ class FixedPredictions:
 
     def predict(self, X):
         return np.array(self.values)
-
-
-def test_add_ratio_features_computes_ratio_without_changing_input():
-    X = pd.DataFrame({"AveRooms": [4.0, 5.0], "AveBedrms": [1.0, 2.0]})
-
-    result = add_ratio_features(X)
-
-    assert result["BedrmsPerRoom"].tolist() == [0.25, 0.4]
-    assert "BedrmsPerRoom" not in X.columns
-
-
-def test_zero_rooms_gives_nan_not_infinity():
-    X = pd.DataFrame({"AveRooms": [0.0], "AveBedrms": [1.0]})
-
-    assert add_ratio_features(X)["BedrmsPerRoom"].isna().all()
 
 
 def test_evaluate_matches_hand_calculated_metrics():
@@ -76,11 +64,31 @@ def test_pipeline_predicts_from_raw_features(housing_frame):
     assert np.isfinite(prediction).all()
 
 
-def test_main_prints_model_and_baseline(monkeypatch, capsys, housing_frame):
+def test_main_prints_metrics_and_saves_model(
+    monkeypatch, capsys, tmp_path, housing_frame
+):
     monkeypatch.setattr(train, "load_housing_data", lambda: housing_frame)
+    path = tmp_path / "model.joblib"
 
-    train.main()
+    train.main(["--output", str(path)])
 
     output = capsys.readouterr().out
     assert "baseline" in output
     assert "model" in output
+    assert path.is_file()
+
+
+@pytest.mark.filterwarnings("ignore:.*found in sys.modules:RuntimeWarning")
+def test_model_trained_as_script_loads_elsewhere(monkeypatch, tmp_path, housing_frame):
+    """Run the module as ``python -m`` does, then load the file from this process.
+
+    Fails if the pipeline refers to a function defined in the script itself.
+    """
+    path = tmp_path / "model.joblib"
+    monkeypatch.setattr(data, "load_housing_data", lambda: housing_frame)
+    monkeypatch.setattr(sys, "argv", ["train", "--output", str(path)])
+
+    runpy.run_module("ml_api.train", run_name="__main__")
+
+    prediction = load_model(path).predict(housing_frame[data.FEATURE_COLUMNS].head(1))
+    assert prediction.shape == (1,)

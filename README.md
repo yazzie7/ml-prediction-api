@@ -10,7 +10,7 @@ The model predicts median house values from the
 - [x] Project structure and dependencies (src/ layout, pytest)
 - [x] Data loading and reproducible train/test split (`ml_api.data`)
 - [x] Training pipeline (preprocessing + model) with evaluation metrics (`ml_api.train`)
-- [ ] Save/load the trained model artifact
+- [x] Save/load the trained model artifact (`ml_api.model_store`)
 - [ ] FastAPI app with `/health` and `/predict` endpoints and input validation
 - [ ] API tests with FastAPI's TestClient
 - [ ] Dockerfile and run instructions
@@ -22,8 +22,12 @@ The model predicts median house values from the
 ```bash
 pip install -r requirements.txt
 python -m pytest -q
-PYTHONPATH=src python -m ml_api.train   # train and print test-set metrics
+PYTHONPATH=src python -m ml_api.train   # train, print metrics, save the model
 ```
+
+The model is saved to `models/model.joblib` (change it with `--output`). It is not
+committed: retrain to recreate it, and whenever the scikit-learn version changes.
+Model files are pickles, so only load ones you trained yourself.
 
 Tests use a small synthetic dataset, so they run offline. The real dataset is
 downloaded by scikit-learn the first time `ml_api.data.load_housing_data()` is

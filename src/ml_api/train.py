@@ -1,14 +1,17 @@
 """Build, train and evaluate the house-price model.
 
 Run ``python -m ml_api.train`` (with ``src`` on ``PYTHONPATH``) to train on
-the real dataset and print test-set metrics next to a naive baseline.
+the real dataset, print test-set metrics next to a naive baseline and save the
+fitted pipeline for the API to load.
 """
 
 from __future__ import annotations
 
+import argparse
+from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
-import numpy as np
 import pandas as pd
 from sklearn.base import RegressorMixin
 from sklearn.dummy import DummyRegressor
@@ -23,6 +26,8 @@ from ml_api.data import (
     load_housing_data,
     train_test_data,
 )
+from ml_api.features import add_ratio_features
+from ml_api.model_store import DEFAULT_MODEL_PATH, save_model
 
 
 @dataclass(frozen=True)
@@ -41,16 +46,6 @@ class TrainingResult:
     pipeline: Pipeline
     metrics: RegressionMetrics
     baseline_metrics: RegressionMetrics
-
-
-def add_ratio_features(X: pd.DataFrame) -> pd.DataFrame:
-    """Return a copy of ``X`` with a bedrooms-per-room column added.
-
-    A zero room count gives NaN rather than infinity: the model accepts
-    missing values but rejects infinite ones.
-    """
-    rooms = X["AveRooms"].replace(0, np.nan)
-    return X.assign(BedrmsPerRoom=X["AveBedrms"] / rooms)
 
 
 def build_pipeline(random_state: int = DEFAULT_RANDOM_STATE) -> Pipeline:
@@ -96,11 +91,22 @@ def format_metrics(name: str, metrics: RegressionMetrics) -> str:
     )
 
 
-def main() -> None:
-    """Train on the real dataset and print the results."""
+def main(argv: Sequence[str] | None = None) -> None:
+    """Train on the real dataset, print the results and save the model."""
+    parser = argparse.ArgumentParser(description="Train the house-price model.")
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=DEFAULT_MODEL_PATH,
+        help="where to save the model (default: %(default)s)",
+    )
+    args = parser.parse_args(argv)
+
     result = train_and_evaluate(train_test_data(load_housing_data()))
     print(format_metrics("baseline", result.baseline_metrics))
     print(format_metrics("model", result.metrics))
+    save_model(result.pipeline, args.output)
+    print(f"Saved model to {args.output}")
 
 
 if __name__ == "__main__":
