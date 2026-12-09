@@ -1,0 +1,103 @@
+"""FastAPI app that serves the trained house-price model.
+
+Run it with::
+
+    PYTHONPATH=src uvicorn ml_api.api:app
+
+The model is loaded once, when the app starts, from ``models/model.joblib``
+or from the path in the ``MODEL_PATH`` environment variable. If it cannot be
+loaded the app still starts, but ``/health`` and ``/predict`` answer 503 with
+the reason, so the problem is visible from outside instead of only in logs.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import pandas as pd
+from fastapi import FastAPI, HTTPException, Request, Response, status
+from sklearn.pipeline import Pipeline
+
+from ml_api import __version__
+from ml_api.data import FEATURE_COLUMNS
+from ml_api.model_store import DEFAULT_MODEL_PATH, ModelLoadError, load_model
+from ml_api.schemas import HealthResponse, HouseFeatures, PredictionResponse
+
+logger = logging.getLogger(__name__)
+
+#: Environment variable that overrides where the model is loaded from.
+MODEL_PATH_ENV = "MODEL_PATH"
+
+#: The dataset's target is in units of $100,000; responses are in dollars.
+TARGET_UNIT_USD = 100_000
+
+
+def model_path_from_env() -> Path:
+    """Return the model path from ``MODEL_PATH``, or the default location."""
+    return Path(os.environ.get(MODEL_PATH_ENV, DEFAULT_MODEL_PATH))
+
+
+def create_app(model_path: Path | None = None) -> FastAPI:
+    """Build the app. ``model_path`` defaults to :func:`model_path_from_env`.
+
+    A factory rather than a module-level app lets tests create apps that load
+    different model files without patching globals.
+    """
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        path = model_path or model_path_from_env()
+        app.state.model = None
+        app.state.model_error = None
+        try:
+            app.state.model = load_model(path)
+            logger.info("Loaded model from %s", path)
+        except ModelLoadError as exc:
+            app.state.model_error = str(exc)
+            logger.error("Model not loaded: %s", exc)
+        yield
+
+    app = FastAPI(
+        title="House Price Prediction API",
+        description="Predicts California median house values from census data.",
+        version=__version__,
+        lifespan=lifespan,
+    )
+
+    @app.get("/health", response_model=HealthResponse)
+    def health(request: Request, response: Response) -> HealthResponse:
+        """Report whether the service can make predictions."""
+        if request.app.state.model is None:
+            response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+            return HealthResponse(
+                status="unavailable", detail=request.app.state.model_error
+            )
+        return HealthResponse(status="ok")
+
+    # A plain ``def`` (not ``async def``): FastAPI runs it in a worker thread,
+    # so a CPU-bound predict call does not block the event loop.
+    @app.post("/predict", response_model=PredictionResponse)
+    def predict(features: HouseFeatures, request: Request) -> PredictionResponse:
+        """Predict the median house value for one block group."""
+        model = request.app.state.model
+        if model is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=request.app.state.model_error,
+            )
+        return PredictionResponse(median_house_value=predict_value(model, features))
+
+    return app
+
+
+def predict_value(model: Pipeline, features: HouseFeatures) -> float:
+    """Return the model's prediction for ``features`` in US dollars."""
+    row = pd.DataFrame([features.model_dump()], columns=FEATURE_COLUMNS)
+    return float(model.predict(row)[0]) * TARGET_UNIT_USD
+
+
+app = create_app()
