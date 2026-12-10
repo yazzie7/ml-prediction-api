@@ -67,3 +67,20 @@ def test_other_sklearn_version_is_rejected(monkeypatch, tmp_path, pipeline):
 
     with pytest.raises(ModelLoadError, match="0.0.1"):
         load_model(path)
+
+
+@pytest.mark.parametrize("content", [b"", b"not a joblib file"])
+def test_unreadable_file_is_a_model_load_error(tmp_path, content):
+    path = tmp_path / "model.joblib"
+    path.write_bytes(content)
+
+    with pytest.raises(ModelLoadError, match="Could not read"):
+        load_model(path)
+
+
+def test_file_without_a_pipeline_is_rejected(tmp_path):
+    path = tmp_path / "model.joblib"
+    joblib.dump({"not": "a model"}, path)
+
+    with pytest.raises(ModelLoadError, match="dict, not a scikit-learn Pipeline"):
+        load_model(path)

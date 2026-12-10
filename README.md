@@ -12,7 +12,7 @@ The model predicts median house values from the
 - [x] Training pipeline (preprocessing + model) with evaluation metrics (`ml_api.train`)
 - [x] Save/load the trained model artifact (`ml_api.model_store`)
 - [x] FastAPI app with `/health` and `/predict` endpoints and input validation (`ml_api.api`)
-- [ ] API tests with FastAPI's TestClient
+- [x] API tests with FastAPI's TestClient
 - [ ] Dockerfile and run instructions
 - [ ] GitHub Actions CI (tests on every push)
 - [ ] Usage docs and example requests
