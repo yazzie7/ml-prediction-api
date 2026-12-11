@@ -1,0 +1,14 @@
+# Keep the build context small and the image free of local state.
+.git/
+.github/
+.venv/
+venv/
+.env
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+notebooks/
+tests/
+# The image trains its own model; never bake in a local one.
+models/

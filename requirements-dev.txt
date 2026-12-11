@@ -1,0 +1,5 @@
+# Development and test dependencies (installs the runtime ones too).
+-r requirements.txt
+
+pytest>=8.2
+httpx>=0.27

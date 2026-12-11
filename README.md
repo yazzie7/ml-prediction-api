@@ -13,14 +13,49 @@ The model predicts median house values from the
 - [x] Save/load the trained model artifact (`ml_api.model_store`)
 - [x] FastAPI app with `/health` and `/predict` endpoints and input validation (`ml_api.api`)
 - [x] API tests with FastAPI's TestClient
-- [ ] Dockerfile and run instructions
+- [x] Dockerfile and run instructions
 - [ ] GitHub Actions CI (tests on every push)
 - [ ] Usage docs and example requests
+
+## Run with Docker
+
+```bash
+docker build -t ml-prediction-api .
+docker run --rm -p 8000:8000 ml-prediction-api
+```
+
+The build trains the model inside the image (so it needs internet access to
+download the dataset) and the final image contains only the API and the trained
+model, not the tests or the training data. Training and serving share one base
+layer, so the model is always loaded by the scikit-learn version that saved it.
+
+Check that it is up and make a prediction:
+
+```bash
+curl http://127.0.0.1:8000/health
+curl -X POST http://127.0.0.1:8000/predict \
+  -H "Content-Type: application/json" \
+  -d '{"MedInc": 8.3252, "HouseAge": 41, "AveRooms": 6.984, "AveBedrms": 1.024,
+       "Population": 322, "AveOccup": 2.556, "Latitude": 37.88, "Longitude": -122.23}'
+```
+
+The container runs as a non-root user and has a Docker `HEALTHCHECK` that calls
+`/health` (`python -m ml_api.healthcheck`), so `docker ps` shows it as
+`unhealthy` if the server is down or the model could not be loaded.
+
+To serve a different model, mount it and point `MODEL_PATH` at it. It must have
+been trained with the same scikit-learn version as the image, or `/health`
+reports the mismatch:
+
+```bash
+docker run --rm -p 8000:8000 -v "$PWD/models:/models:ro" \
+  -e MODEL_PATH=/models/model.joblib ml-prediction-api
+```
 
 ## Development
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-dev.txt   # runtime + test dependencies
 python -m pytest -q
 PYTHONPATH=src python -m ml_api.train   # train, print metrics, save the model
 PYTHONPATH=src uvicorn ml_api.api:app   # serve it on http://127.0.0.1:8000
