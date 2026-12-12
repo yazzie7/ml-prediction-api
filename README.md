@@ -1,4 +1,7 @@
 # ml-prediction-api
+
+[![CI](https://github.com/yazzie7/ml-prediction-api/actions/workflows/ci.yml/badge.svg)](https://github.com/yazzie7/ml-prediction-api/actions/workflows/ci.yml)
+
 Production-style ML service: a scikit-learn model served through a FastAPI REST API, containerized with Docker, with tests and CI.
 
 The model predicts median house values from the
@@ -14,7 +17,7 @@ The model predicts median house values from the
 - [x] FastAPI app with `/health` and `/predict` endpoints and input validation (`ml_api.api`)
 - [x] API tests with FastAPI's TestClient
 - [x] Dockerfile and run instructions
-- [ ] GitHub Actions CI (tests on every push)
+- [x] GitHub Actions CI (tests on every push)
 - [ ] Usage docs and example requests
 
 ## Run with Docker
@@ -73,3 +76,11 @@ Model files are pickles, so only load ones you trained yourself.
 Tests use a small synthetic dataset, so they run offline. The real dataset is
 downloaded by scikit-learn the first time `ml_api.data.load_housing_data()` is
 called and cached in `~/scikit_learn_data`.
+
+## Continuous integration
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the test suite on every push
+and pull request, on Python 3.11, 3.12 (the version in the Docker image) and
+3.13. Because the tests are offline, CI never downloads the dataset. A newer
+push to the same branch cancels the older run, and the workflow token can only
+read the repository.
