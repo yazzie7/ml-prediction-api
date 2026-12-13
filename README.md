@@ -42,6 +42,10 @@ curl -X POST http://127.0.0.1:8000/predict \
        "Population": 322, "AveOccup": 2.556, "Latitude": 37.88, "Longitude": -122.23}'
 ```
 
+More request bodies, including ones the API rejects and why, are in
+[`examples/`](examples/README.md). Send one with
+`curl -X POST http://127.0.0.1:8000/predict -H "Content-Type: application/json" -d @examples/requests/fresno.json`.
+
 The container runs as a non-root user and has a Docker `HEALTHCHECK` that calls
 `/health` (`python -m ml_api.healthcheck`), so `docker ps` shows it as
 `unhealthy` if the server is down or the model could not be loaded.
