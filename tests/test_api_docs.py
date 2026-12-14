@@ -1,0 +1,94 @@
+"""Keep ``docs/API.md`` in step with the code it documents.
+
+The reference is hand-written so it can explain units and caveats that a
+generated schema cannot, but hand-written docs drift. These tests check the
+two facts a client relies on most: which endpoints exist, and which fields
+``/predict`` takes with which limits. Prose and examples are left to review.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+from fastapi.routing import APIRoute
+
+from ml_api.api import create_app
+from ml_api.schemas import HouseFeatures
+
+API_DOC = Path(__file__).resolve().parent.parent / "docs" / "API.md"
+
+#: A field-table row: "| `Name` | meaning | allowed values |".
+FIELD_ROW = re.compile(r"^\| `(?P<name>\w+)` \|.*\| (?P<allowed>[^|]+?) \|$")
+
+
+def format_number(value: float) -> str:
+    """Render ``32.0`` as ``32`` and keep real decimals, as the docs do."""
+    return f"{value:g}"
+
+
+def describe_constraints(field_schema: dict) -> str:
+    """Turn a field's JSON-schema limits into the docs' "Allowed values" text.
+
+    Examples: ``exclusiveMinimum: 0`` -> ``> 0``; ``minimum: 0`` -> ``≥ 0``;
+    ``minimum: 32, maximum: 42`` -> ``32 to 42``.
+    """
+    low, high = field_schema.get("minimum"), field_schema.get("maximum")
+    if low is not None and high is not None:
+        return f"{format_number(low)} to {format_number(high)}"
+    if "exclusiveMinimum" in field_schema:
+        return f"> {format_number(field_schema['exclusiveMinimum'])}"
+    if low is not None:
+        return f"≥ {format_number(low)}"
+    raise ValueError(f"No rendering for constraints in {field_schema}")
+
+
+def documented_fields(text: str) -> dict[str, str]:
+    """Return ``{field name: allowed values}`` from the docs' field table."""
+    fields = {}
+    for line in text.splitlines():
+        match = FIELD_ROW.match(line.strip())
+        if match:
+            fields[match["name"]] = match["allowed"].strip()
+    return fields
+
+
+@pytest.fixture(scope="module")
+def doc_text() -> str:
+    return API_DOC.read_text(encoding="utf-8")
+
+
+def test_describe_constraints_renders_each_kind_of_limit():
+    assert describe_constraints({"exclusiveMinimum": 0}) == "> 0"
+    assert describe_constraints({"minimum": 0}) == "≥ 0"
+    assert describe_constraints({"minimum": -125.0, "maximum": -114.0}) == (
+        "-125 to -114"
+    )
+    with pytest.raises(ValueError):
+        describe_constraints({"type": "number"})
+
+
+def test_documented_fields_reads_only_field_rows():
+    text = "| Field | Meaning | Allowed values |\n| `MedInc` | Income | > 0 |\n"
+
+    assert documented_fields(text) == {"MedInc": "> 0"}
+
+
+def test_every_field_is_documented_with_its_real_limits(doc_text):
+    properties = HouseFeatures.model_json_schema()["properties"]
+    expected = {name: describe_constraints(schema) for name, schema in properties.items()}
+
+    # Comparing whole dicts catches missing, extra and wrong rows at once.
+    assert documented_fields(doc_text) == expected
+
+
+def test_every_endpoint_has_a_section(doc_text):
+    # Only our own routes: FastAPI's /docs and /openapi.json are not APIRoutes.
+    routes = [route for route in create_app().routes if isinstance(route, APIRoute)]
+    assert routes, "expected the app to define endpoints"
+
+    for route in routes:
+        for method in route.methods:
+            heading = f"## `{method} {route.path}`"
+            assert heading in doc_text, f"docs/API.md has no section {heading!r}"

@@ -1,0 +1,138 @@
+# API reference
+
+The service has two endpoints: `GET /health` to check that it can make
+predictions, and `POST /predict` to get one. Both speak JSON. While the server
+runs, FastAPI also serves an interactive version of this reference at
+`/docs` (Swagger UI), `/redoc`, and the raw OpenAPI schema at `/openapi.json`.
+
+All examples assume the API is running on `http://127.0.0.1:8000` (see the
+main [README](../README.md) for Docker and local setup).
+
+## `GET /health`
+
+Reports whether a model is loaded. Use it for load-balancer and container
+health checks; the Docker image already calls it from its `HEALTHCHECK`.
+
+```bash
+curl -i http://127.0.0.1:8000/health
+```
+
+| Status | Body | Meaning |
+| --- | --- | --- |
+| 200 | `{"status": "ok", "detail": null}` | A model is loaded; `/predict` will work. |
+| 503 | `{"status": "unavailable", "detail": "<reason>"}` | No usable model. `detail` says why, for example `No model at models/model.joblib. Train one with: python -m ml_api.train`, or a scikit-learn version mismatch. |
+
+The server starts even without a model, so the 503 makes the problem visible
+from outside instead of only in the logs. Fix it by training a model or
+pointing `MODEL_PATH` at one, then restarting the server: the model is loaded
+once, at startup.
+
+## `POST /predict`
+
+Predicts the median house value of one census block group (a neighbourhood of
+roughly 600 to 3,000 people), not the price of a single house.
+
+### Request body
+
+A JSON object with exactly these eight numeric fields. All are required, and
+any other field is an error. The names match the dataset's columns.
+
+| Field | Meaning | Allowed values |
+| --- | --- | --- |
+| `MedInc` | Median household income, in units of $10,000 (so `8.3` means $83,000) | > 0 |
+| `HouseAge` | Median age of the houses, in years | ≥ 0 |
+| `AveRooms` | Average number of rooms per household | > 0 |
+| `AveBedrms` | Average number of bedrooms per household | ≥ 0 |
+| `Population` | Number of people living in the block group | ≥ 0 |
+| `AveOccup` | Average number of people per household | > 0 |
+| `Latitude` | Degrees north | 32 to 42 |
+| `Longitude` | Degrees east (negative: west of Greenwich) | -125 to -114 |
+
+`NaN` and infinite values are rejected. The latitude and longitude limits are
+a rectangle around California: the model has never seen anywhere else, so it
+refuses to guess. Values that are unusual but possible, such as a block group
+with 30 rooms per household, are accepted.
+
+```bash
+curl -X POST http://127.0.0.1:8000/predict \
+  -H "Content-Type: application/json" \
+  -d '{"MedInc": 8.3252, "HouseAge": 41, "AveRooms": 6.984, "AveBedrms": 1.024,
+       "Population": 322, "AveOccup": 2.556, "Latitude": 37.88, "Longitude": -122.23}'
+```
+
+Ready-made bodies, valid and invalid, are in [`examples/requests`](../examples/README.md).
+
+The same call from Python, with [httpx](https://www.python-httpx.org/)
+(`requests` works the same way):
+
+```python
+import httpx
+
+features = {
+    "MedInc": 8.3252, "HouseAge": 41, "AveRooms": 6.984, "AveBedrms": 1.024,
+    "Population": 322, "AveOccup": 2.556, "Latitude": 37.88, "Longitude": -122.23,
+}
+response = httpx.post("http://127.0.0.1:8000/predict", json=features)
+response.raise_for_status()
+print(response.json()["median_house_value"])
+```
+
+### Responses
+
+**200 OK**: the prediction, in US dollars.
+
+```json
+{"median_house_value": 415000.0}
+```
+
+The number above only shows the shape; the actual value depends on the
+trained model.
+
+**422 Unprocessable Entity**: the body is not valid JSON, a field is missing,
+unknown or out of range. `detail` lists every problem, and `loc` names the
+field, so a client can fix the request without guessing. Sending a negative
+`Population` returns:
+
+```json
+{
+  "detail": [
+    {
+      "type": "greater_than_equal",
+      "loc": ["body", "Population"],
+      "msg": "Input should be greater than or equal to 0",
+      "input": -10.0,
+      "ctx": {"ge": 0.0}
+    }
+  ]
+}
+```
+
+A misspelled field name such as `MedIncome` produces two errors: `MedInc` is
+missing, and `MedIncome` is not permitted.
+
+**503 Service Unavailable**: no model is loaded. `detail` gives the same
+reason as `/health`:
+
+```json
+{"detail": "No model at models/model.joblib. Train one with: python -m ml_api.train"}
+```
+
+## Interpreting predictions
+
+The model is trained on the California Housing dataset, which comes from the
+**1990 US census**. Keep that in mind before using the numbers:
+
+- **Prices are 1990 dollars** and are not adjusted for inflation or for
+  anything that happened to the housing market since.
+- **The dataset caps house values at $500,001**, so the model has never seen a
+  more expensive area and will underestimate the most expensive ones.
+- **It is an estimate for an area**, the median over a block group, so it says
+  little about any single house.
+- **It does not extrapolate.** The model is a gradient-boosted tree
+  ensemble, and trees predict the same value for every input beyond the
+  largest one they were trained on. House age, for example, is capped at
+  52 years in the data, so a 90-year-old block group is treated like a
+  52-year-old one. The API accepts such values but they add no information.
+
+Run `PYTHONPATH=src python -m ml_api.train` to see the model's error on the
+held-out test set next to a predict-the-mean baseline.

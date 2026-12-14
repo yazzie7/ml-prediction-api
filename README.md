@@ -18,7 +18,7 @@ The model predicts median house values from the
 - [x] API tests with FastAPI's TestClient
 - [x] Dockerfile and run instructions
 - [x] GitHub Actions CI (tests on every push)
-- [ ] Usage docs and example requests
+- [x] Usage docs and example requests ([`docs/API.md`](docs/API.md), [`examples/`](examples/README.md))
 
 ## Run with Docker
 
@@ -42,6 +42,8 @@ curl -X POST http://127.0.0.1:8000/predict \
        "Population": 322, "AveOccup": 2.556, "Latitude": 37.88, "Longitude": -122.23}'
 ```
 
+Every endpoint, field, unit, error response and the limits of the model's
+predictions are described in the [API reference](docs/API.md).
 More request bodies, including ones the API rejects and why, are in
 [`examples/`](examples/README.md). Send one with
 `curl -X POST http://127.0.0.1:8000/predict -H "Content-Type: application/json" -d @examples/requests/fresno.json`.
