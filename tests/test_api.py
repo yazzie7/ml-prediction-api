@@ -9,10 +9,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 import ml_api.api
-from ml_api.api import MODEL_PATH_ENV, TARGET_UNIT_USD, create_app, predict_value
+from ml_api.api import (
+    MODEL_PATH_ENV,
+    TARGET_UNIT_USD,
+    create_app,
+    predict_value,
+    predict_values,
+)
 from ml_api.data import FEATURE_COLUMNS, train_test_data
 from ml_api.model_store import save_model
-from ml_api.schemas import HouseFeatures
+from ml_api.schemas import MAX_BATCH_SIZE, HouseFeatures
 from ml_api.train import build_pipeline
 
 EXAMPLE = HouseFeatures.model_json_schema()["examples"][0]
@@ -170,3 +176,83 @@ def test_wrong_method_gives_405(client):
 
 def test_unknown_route_gives_404(client):
     assert client.get("/predictions").status_code == 404
+
+
+# --- Batch predictions ------------------------------------------------------
+
+#: Two different rows, so a mix-up in the order of the results is visible.
+SECOND_EXAMPLE = {**EXAMPLE, "MedInc": 1.5, "Latitude": 36.7, "Longitude": -119.8}
+
+
+def test_batch_matches_single_predictions_in_request_order(client, pipeline):
+    rows = [EXAMPLE, SECOND_EXAMPLE, EXAMPLE]
+
+    response = client.post("/predict/batch", json={"instances": rows})
+
+    assert response.status_code == 200
+    expected = [predict_value(pipeline, HouseFeatures(**row)) for row in rows]
+    assert response.json() == {"median_house_values": pytest.approx(expected)}
+    values = response.json()["median_house_values"]
+    assert values[0] != values[1]  # otherwise the order check proves nothing
+
+
+def test_predict_values_calls_the_model_once_for_all_rows():
+    calls = []
+
+    class RecordingModel:
+        def predict(self, X):
+            calls.append(len(X))
+            return list(range(len(X)))
+
+    rows = [HouseFeatures(**EXAMPLE)] * 3
+
+    assert predict_values(RecordingModel(), rows) == [0, TARGET_UNIT_USD, 2 * TARGET_UNIT_USD]
+    assert calls == [3]
+
+
+def test_batch_accepts_exactly_the_maximum_size(client):
+    response = client.post(
+        "/predict/batch", json={"instances": [EXAMPLE] * MAX_BATCH_SIZE}
+    )
+
+    assert response.status_code == 200
+    assert len(response.json()["median_house_values"]) == MAX_BATCH_SIZE
+
+
+@pytest.mark.parametrize(
+    ("instances", "error_type"),
+    [([], "too_short"), ([EXAMPLE] * (MAX_BATCH_SIZE + 1), "too_long")],
+)
+def test_batch_size_outside_limits_gives_422(client, instances, error_type):
+    response = client.post("/predict/batch", json={"instances": instances})
+
+    assert response.status_code == 422
+    [error] = response.json()["detail"]
+    assert error["type"] == error_type
+    assert error["loc"] == ["body", "instances"]
+
+
+def test_one_invalid_row_rejects_the_batch_and_names_the_row(client):
+    rows = [EXAMPLE, {**EXAMPLE, "MedInc": -1.0}, EXAMPLE]
+
+    response = client.post("/predict/batch", json={"instances": rows})
+
+    assert response.status_code == 422
+    locations = [error["loc"] for error in response.json()["detail"]]
+    assert locations == [["body", "instances", 1, "MedInc"]]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [[EXAMPLE], {"rows": [EXAMPLE]}, {"instances": [EXAMPLE], "extra": 1}],
+    ids=["bare-list", "wrong-key", "unknown-key"],
+)
+def test_batch_body_must_be_an_object_with_only_instances(client, body):
+    assert client.post("/predict/batch", json=body).status_code == 422
+
+
+def test_batch_503_without_model(client_without_model):
+    response = client_without_model.post("/predict/batch", json={"instances": [EXAMPLE]})
+
+    assert response.status_code == 503
+    assert "missing.joblib" in response.json()["detail"]

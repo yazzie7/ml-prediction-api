@@ -42,6 +42,9 @@ curl -X POST http://127.0.0.1:8000/predict \
        "Population": 322, "AveOccup": 2.556, "Latitude": 37.88, "Longitude": -122.23}'
 ```
 
+To score many block groups at once, send up to 1000 of them to
+`POST /predict/batch` as `{"instances": [...]}`.
+
 Every endpoint, field, unit, error response and the limits of the model's
 predictions are described in the [API reference](docs/API.md).
 More request bodies, including ones the API rejects and why, are in

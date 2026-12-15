@@ -15,7 +15,7 @@ import pytest
 from fastapi.routing import APIRoute
 
 from ml_api.api import create_app
-from ml_api.schemas import HouseFeatures
+from ml_api.schemas import MAX_BATCH_SIZE, HouseFeatures
 
 API_DOC = Path(__file__).resolve().parent.parent / "docs" / "API.md"
 
@@ -92,3 +92,9 @@ def test_every_endpoint_has_a_section(doc_text):
         for method in route.methods:
             heading = f"## `{method} {route.path}`"
             assert heading in doc_text, f"docs/API.md has no section {heading!r}"
+
+
+def test_batch_size_limit_matches_the_code(doc_text):
+    section = doc_text.split("## `POST /predict/batch`", 1)[1].split("\n## ", 1)[0]
+
+    assert f"between 1 and {MAX_BATCH_SIZE} objects" in section

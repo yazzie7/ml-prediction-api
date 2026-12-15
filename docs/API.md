@@ -1,7 +1,8 @@
 # API reference
 
-The service has two endpoints: `GET /health` to check that it can make
-predictions, and `POST /predict` to get one. Both speak JSON. While the server
+The service has three endpoints: `GET /health` to check that it can make
+predictions, `POST /predict` to get one, and `POST /predict/batch` to get many
+in one request. All speak JSON. While the server
 runs, FastAPI also serves an interactive version of this reference at
 `/docs` (Swagger UI), `/redoc`, and the raw OpenAPI schema at `/openapi.json`.
 
@@ -116,6 +117,46 @@ reason as `/health`:
 ```json
 {"detail": "No model at models/model.joblib. Train one with: python -m ml_api.train"}
 ```
+
+## `POST /predict/batch`
+
+Predicts the median house values of several block groups in one request. Use
+it instead of calling `/predict` in a loop: the model scores all rows in a
+single call, which is much faster than one HTTP round trip per row.
+
+### Request body
+
+A JSON object with one key, `instances`: a list of between 1 and 1000 objects,
+each with exactly the eight fields described under [`POST /predict`](#post-predict),
+with the same limits. Send more than 1000 rows as several requests.
+
+```bash
+curl -X POST http://127.0.0.1:8000/predict/batch \
+  -H "Content-Type: application/json" \
+  -d '{"instances": [
+        {"MedInc": 8.3252, "HouseAge": 41, "AveRooms": 6.984, "AveBedrms": 1.024,
+         "Population": 322, "AveOccup": 2.556, "Latitude": 37.88, "Longitude": -122.23},
+        {"MedInc": 1.5, "HouseAge": 41, "AveRooms": 6.984, "AveBedrms": 1.024,
+         "Population": 322, "AveOccup": 2.556, "Latitude": 36.7, "Longitude": -119.8}
+      ]}'
+```
+
+### Responses
+
+**200 OK**: one value per row, in US dollars, in the same order as
+`instances`, so the *n*-th value belongs to the *n*-th row.
+
+```json
+{"median_house_values": [415000.0, 72000.0]}
+```
+
+**422 Unprocessable Entity**: the whole batch is rejected if any row is
+invalid, the list is empty or longer than 1000, or the body is not an object
+with only an `instances` key. No partial results are returned. Each error's
+`loc` includes the row's position (counting from 0), so a negative `MedInc`
+in the second row is reported at `["body", "instances", 1, "MedInc"]`.
+
+**503 Service Unavailable**: no model is loaded, as for `/predict`.
 
 ## Interpreting predictions
 

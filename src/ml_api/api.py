@@ -6,15 +6,16 @@ Run it with::
 
 The model is loaded once, when the app starts, from ``models/model.joblib``
 or from the path in the ``MODEL_PATH`` environment variable. If it cannot be
-loaded the app still starts, but ``/health`` and ``/predict`` answer 503 with
-the reason, so the problem is visible from outside instead of only in logs.
+loaded the app still starts, but ``/health`` and the predict endpoints answer
+503 with the reason, so the problem is visible from outside instead of only in
+logs.
 """
 
 from __future__ import annotations
 
 import logging
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -25,7 +26,13 @@ from sklearn.pipeline import Pipeline
 from ml_api import __version__
 from ml_api.data import FEATURE_COLUMNS
 from ml_api.model_store import DEFAULT_MODEL_PATH, ModelLoadError, load_model
-from ml_api.schemas import HealthResponse, HouseFeatures, PredictionResponse
+from ml_api.schemas import (
+    BatchPredictionRequest,
+    BatchPredictionResponse,
+    HealthResponse,
+    HouseFeatures,
+    PredictionResponse,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -78,26 +85,52 @@ def create_app(model_path: Path | None = None) -> FastAPI:
             )
         return HealthResponse(status="ok")
 
-    # A plain ``def`` (not ``async def``): FastAPI runs it in a worker thread,
-    # so a CPU-bound predict call does not block the event loop.
+    # Plain ``def`` routes (not ``async def``): FastAPI runs them in a worker
+    # thread, so a CPU-bound predict call does not block the event loop.
     @app.post("/predict", response_model=PredictionResponse)
     def predict(features: HouseFeatures, request: Request) -> PredictionResponse:
         """Predict the median house value for one block group."""
-        model = request.app.state.model
-        if model is None:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=request.app.state.model_error,
-            )
+        model = loaded_model(request)
         return PredictionResponse(median_house_value=predict_value(model, features))
+
+    @app.post("/predict/batch", response_model=BatchPredictionResponse)
+    def predict_batch(
+        batch: BatchPredictionRequest, request: Request
+    ) -> BatchPredictionResponse:
+        """Predict median house values for up to ``MAX_BATCH_SIZE`` block groups."""
+        model = loaded_model(request)
+        return BatchPredictionResponse(
+            median_house_values=predict_values(model, batch.instances)
+        )
 
     return app
 
 
+def loaded_model(request: Request) -> Pipeline:
+    """Return the app's model, or raise 503 with the reason it is missing."""
+    model = request.app.state.model
+    if model is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=request.app.state.model_error,
+        )
+    return model
+
+
+def predict_values(model: Pipeline, rows: Sequence[HouseFeatures]) -> list[float]:
+    """Return the model's predictions for ``rows`` in US dollars, in order.
+
+    All rows go to the model in one ``predict`` call: scikit-learn works on
+    whole arrays, so scoring 1,000 rows at once costs far less than 1,000
+    single-row calls.
+    """
+    frame = pd.DataFrame([row.model_dump() for row in rows], columns=FEATURE_COLUMNS)
+    return [float(value) * TARGET_UNIT_USD for value in model.predict(frame)]
+
+
 def predict_value(model: Pipeline, features: HouseFeatures) -> float:
     """Return the model's prediction for ``features`` in US dollars."""
-    row = pd.DataFrame([features.model_dump()], columns=FEATURE_COLUMNS)
-    return float(model.predict(row)[0]) * TARGET_UNIT_USD
+    return predict_values(model, [features])[0]
 
 
 app = create_app()

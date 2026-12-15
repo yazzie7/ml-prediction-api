@@ -52,11 +52,47 @@ class HouseFeatures(BaseModel):
     )
 
 
+#: Most rows one ``/predict/batch`` request may carry. Bounds the memory and
+#: CPU time a single request can take; bigger jobs are split by the client.
+MAX_BATCH_SIZE = 1000
+
+
+class BatchPredictionRequest(BaseModel):
+    """Several block groups to score in one request.
+
+    The rows sit under an ``instances`` key rather than being a bare JSON
+    list, so fields can be added later without breaking existing clients.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
+            "examples": [
+                {"instances": HouseFeatures.model_config["json_schema_extra"]["examples"]}
+            ]
+        },
+    )
+
+    instances: list[HouseFeatures] = Field(
+        min_length=1,
+        max_length=MAX_BATCH_SIZE,
+        description=f"Between 1 and {MAX_BATCH_SIZE} block groups",
+    )
+
+
 class PredictionResponse(BaseModel):
     """The model's estimate for one block group."""
 
     median_house_value: float = Field(
         description="Predicted median house value in US dollars"
+    )
+
+
+class BatchPredictionResponse(BaseModel):
+    """One estimate per requested row, in the same order as the request."""
+
+    median_house_values: list[float] = Field(
+        description="Predicted median house values in US dollars, in request order"
     )
 
 
