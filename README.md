@@ -82,6 +82,13 @@ The model is saved to `models/model.joblib` (change it with `--output`). It is n
 committed: retrain to recreate it, and whenever the scikit-learn version changes.
 Model files are pickles, so only load ones you trained yourself.
 
+Next to it, training writes `models/model.json`: when the model was trained,
+with which package and scikit-learn versions, on how many rows, its test-set
+scores and the baseline's, and the SHA-256 of the model file. It is plain JSON,
+so you can read it without unpickling anything, and the hash lets
+`ml_api.model_store.load_metadata()` refuse metadata that belongs to a
+different model file.
+
 Tests use a small synthetic dataset, so they run offline. The real dataset is
 downloaded by scikit-learn the first time `ml_api.data.load_housing_data()` is
 called and cached in `~/scikit_learn_data`.

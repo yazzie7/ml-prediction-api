@@ -1,14 +1,17 @@
 import runpy
 import sys
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 import pandas as pd
 import pytest
+import sklearn
 
-from ml_api import data, train
-from ml_api.data import train_test_data
-from ml_api.model_store import load_model
+from ml_api import __version__, data, train
+from ml_api.data import FEATURE_COLUMNS, train_test_data
+from ml_api.model_store import file_sha256, load_metadata, load_model
 from ml_api.train import (
+    build_metadata,
     build_pipeline,
     evaluate,
     train_and_evaluate,
@@ -76,6 +79,37 @@ def test_main_prints_metrics_and_saves_model(
     assert "baseline" in output
     assert "model" in output
     assert path.is_file()
+    # load_metadata also checks that the metadata hashes to this model file.
+    assert load_metadata(path).model_sha256 == file_sha256(path)
+
+
+def test_build_metadata_describes_the_run(housing_frame):
+    split = train_test_data(housing_frame)
+    result = train_and_evaluate(split)
+    trained_at = datetime(2026, 12, 16, 18, 49, tzinfo=timezone.utc)
+
+    metadata = build_metadata(result, split, "abc123", trained_at=trained_at)
+
+    assert metadata.trained_at == "2026-12-16T18:49:00+00:00"
+    assert metadata.package_version == __version__
+    assert metadata.sklearn_version == sklearn.__version__
+    assert metadata.feature_columns == FEATURE_COLUMNS
+    assert (metadata.n_train_rows, metadata.n_test_rows) == (80, 20)
+    assert metadata.metrics == {
+        "mae": result.metrics.mae,
+        "rmse": result.metrics.rmse,
+        "r2": result.metrics.r2,
+    }
+    assert metadata.baseline_metrics["rmse"] == result.baseline_metrics.rmse
+    assert metadata.model_sha256 == "abc123"
+
+
+def test_build_metadata_defaults_to_now_in_utc(housing_frame):
+    split = train_test_data(housing_frame)
+
+    metadata = build_metadata(train_and_evaluate(split), split, "abc123")
+
+    assert datetime.fromisoformat(metadata.trained_at).utcoffset() == timedelta(0)
 
 
 @pytest.mark.filterwarnings("ignore:.*found in sys.modules:RuntimeWarning")

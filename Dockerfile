@@ -35,7 +35,8 @@ FROM base AS runtime
 
 # Run as an unprivileged user; the app only needs to read its files.
 RUN useradd --create-home --uid 10001 app
-COPY --from=train /app/models/model.joblib /app/models/model.joblib
+# The whole directory: the model and its metadata (model.json) travel together.
+COPY --from=train /app/models/ /app/models/
 
 ENV MODEL_PATH=/app/models/model.joblib
 # Numeric UID so orchestrators (e.g. Kubernetes runAsNonRoot) can verify it.

@@ -14,3 +14,4 @@ venv/
 
 # Trained model files are rebuilt by the training script, not committed
 models/*.joblib
+models/*.json

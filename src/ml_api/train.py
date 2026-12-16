@@ -2,17 +2,19 @@
 
 Run ``python -m ml_api.train`` (with ``src`` on ``PYTHONPATH``) to train on
 the real dataset, print test-set metrics next to a naive baseline and save the
-fitted pipeline for the API to load.
+fitted pipeline for the API to load, with its metadata next to it.
 """
 
 from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
+import sklearn
 from sklearn.base import RegressorMixin
 from sklearn.dummy import DummyRegressor
 from sklearn.ensemble import HistGradientBoostingRegressor
@@ -20,14 +22,22 @@ from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_err
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer
 
+from ml_api import __version__
 from ml_api.data import (
     DEFAULT_RANDOM_STATE,
+    FEATURE_COLUMNS,
     DatasetSplit,
     load_housing_data,
     train_test_data,
 )
 from ml_api.features import add_ratio_features
-from ml_api.model_store import DEFAULT_MODEL_PATH, save_model
+from ml_api.model_store import (
+    DEFAULT_MODEL_PATH,
+    ModelMetadata,
+    file_sha256,
+    save_metadata,
+    save_model,
+)
 
 
 @dataclass(frozen=True)
@@ -83,6 +93,31 @@ def train_and_evaluate(
     )
 
 
+def build_metadata(
+    result: TrainingResult,
+    split: DatasetSplit,
+    model_sha256: str,
+    trained_at: datetime | None = None,
+) -> ModelMetadata:
+    """Describe a training run: when, with what, on how much data, how well.
+
+    ``trained_at`` defaults to now, in UTC, so timestamps from machines in
+    different time zones compare correctly.
+    """
+    trained_at = trained_at or datetime.now(timezone.utc)
+    return ModelMetadata(
+        trained_at=trained_at.isoformat(timespec="seconds"),
+        package_version=__version__,
+        sklearn_version=sklearn.__version__,
+        feature_columns=list(FEATURE_COLUMNS),
+        n_train_rows=len(split.X_train),
+        n_test_rows=len(split.X_test),
+        metrics=asdict(result.metrics),
+        baseline_metrics=asdict(result.baseline_metrics),
+        model_sha256=model_sha256,
+    )
+
+
 def format_metrics(name: str, metrics: RegressionMetrics) -> str:
     """Return one printable line of metrics."""
     return (
@@ -92,7 +127,7 @@ def format_metrics(name: str, metrics: RegressionMetrics) -> str:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    """Train on the real dataset, print the results and save the model."""
+    """Train on the real dataset, print the results, save the model and metadata."""
     parser = argparse.ArgumentParser(description="Train the house-price model.")
     parser.add_argument(
         "--output",
@@ -102,11 +137,15 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
 
-    result = train_and_evaluate(train_test_data(load_housing_data()))
+    split = train_test_data(load_housing_data())
+    result = train_and_evaluate(split)
     print(format_metrics("baseline", result.baseline_metrics))
     print(format_metrics("model", result.metrics))
     save_model(result.pipeline, args.output)
-    print(f"Saved model to {args.output}")
+    # Hash the file as written, so the metadata names exactly this artifact.
+    metadata = build_metadata(result, split, file_sha256(args.output))
+    metadata_file = save_metadata(metadata, args.output)
+    print(f"Saved model to {args.output} and its metadata to {metadata_file}")
 
 
 if __name__ == "__main__":
