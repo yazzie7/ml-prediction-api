@@ -96,6 +96,28 @@ class BatchPredictionResponse(BaseModel):
     )
 
 
+class ModelInfoResponse(BaseModel):
+    """Which model is serving and how well it scored when it was trained.
+
+    Mirrors ``ml_api.model_store.ModelMetadata`` field for field, so the JSON
+    file on disk and the HTTP response describe a model the same way.
+    """
+
+    trained_at: str = Field(description="When training finished (ISO 8601, UTC)")
+    package_version: str = Field(description="ml_api version that trained the model")
+    sklearn_version: str = Field(description="scikit-learn version used for training")
+    feature_columns: list[str] = Field(description="Input columns, in model order")
+    n_train_rows: int = Field(description="Rows the model was fitted on")
+    n_test_rows: int = Field(description="Held-out rows the metrics come from")
+    metrics: dict[str, float] = Field(
+        description="Test-set MAE, RMSE and R² in units of $100,000 (R² unitless)"
+    )
+    baseline_metrics: dict[str, float] = Field(
+        description="The same scores for a predict-the-mean baseline"
+    )
+    model_sha256: str = Field(description="SHA-256 of the model file being served")
+
+
 class HealthResponse(BaseModel):
     """Service status: ``ok`` once a model is loaded, otherwise ``unavailable``."""
 

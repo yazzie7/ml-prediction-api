@@ -87,7 +87,8 @@ with which package and scikit-learn versions, on how many rows, its test-set
 scores and the baseline's, and the SHA-256 of the model file. It is plain JSON,
 so you can read it without unpickling anything, and the hash lets
 `ml_api.model_store.load_metadata()` refuse metadata that belongs to a
-different model file.
+different model file. The running API serves it at `GET /model`, so you
+can ask a deployed container which model it is using and how well it scored.
 
 Tests use a small synthetic dataset, so they run offline. The real dataset is
 downloaded by scikit-learn the first time `ml_api.data.load_housing_data()` is

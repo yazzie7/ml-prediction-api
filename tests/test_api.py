@@ -5,6 +5,8 @@ functions behind the routes, so they would catch a mistake in the wiring
 between validation, the model and the response.
 """
 
+from dataclasses import asdict, fields
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -17,8 +19,8 @@ from ml_api.api import (
     predict_values,
 )
 from ml_api.data import FEATURE_COLUMNS, train_test_data
-from ml_api.model_store import save_model
-from ml_api.schemas import MAX_BATCH_SIZE, HouseFeatures
+from ml_api.model_store import ModelMetadata, file_sha256, save_metadata, save_model
+from ml_api.schemas import MAX_BATCH_SIZE, HouseFeatures, ModelInfoResponse
 from ml_api.train import build_pipeline
 
 EXAMPLE = HouseFeatures.model_json_schema()["examples"][0]
@@ -253,6 +255,68 @@ def test_batch_body_must_be_an_object_with_only_instances(client, body):
 
 def test_batch_503_without_model(client_without_model):
     response = client_without_model.post("/predict/batch", json={"instances": [EXAMPLE]})
+
+    assert response.status_code == 503
+    assert "missing.joblib" in response.json()["detail"]
+
+
+# --- Model metadata ---------------------------------------------------------
+
+
+def write_metadata(model_path, model_sha256=None):
+    """Save metadata for the model at ``model_path`` and return it."""
+    metadata = ModelMetadata(
+        trained_at="2026-12-17T18:49:00+00:00",
+        package_version="0.1.0",
+        sklearn_version="1.9.1",
+        feature_columns=list(FEATURE_COLUMNS),
+        n_train_rows=80,
+        n_test_rows=20,
+        metrics={"mae": 0.3, "rmse": 0.45, "r2": 0.8},
+        baseline_metrics={"mae": 0.9, "rmse": 1.1, "r2": 0.0},
+        model_sha256=model_sha256 or file_sha256(model_path),
+    )
+    save_metadata(metadata, model_path)
+    return metadata
+
+
+def test_model_info_serves_the_saved_metadata(model_path):
+    metadata = write_metadata(model_path)
+
+    with TestClient(create_app(model_path)) as test_client:
+        response = test_client.get("/model")
+
+    assert response.status_code == 200
+    assert response.json() == asdict(metadata)
+
+
+def test_response_schema_has_exactly_the_metadata_fields():
+    # If ModelMetadata gains a field, the API must expose it too (or this fails).
+    assert set(ModelInfoResponse.model_fields) == {f.name for f in fields(ModelMetadata)}
+
+
+def test_model_info_404_without_metadata_but_predictions_still_work(client):
+    response = client.get("/model")
+
+    assert response.status_code == 404
+    assert "No metadata" in response.json()["detail"]
+    # Metadata is informational: its absence must not take the service down.
+    assert client.get("/health").status_code == 200
+    assert client.post("/predict", json=EXAMPLE).status_code == 200
+
+
+def test_model_info_404_when_metadata_describes_another_model(model_path):
+    write_metadata(model_path, model_sha256="0" * 64)
+
+    with TestClient(create_app(model_path)) as test_client:
+        response = test_client.get("/model")
+
+    assert response.status_code == 404
+    assert "different model" in response.json()["detail"]
+
+
+def test_model_info_503_without_model(client_without_model):
+    response = client_without_model.get("/model")
 
     assert response.status_code == 503
     assert "missing.joblib" in response.json()["detail"]

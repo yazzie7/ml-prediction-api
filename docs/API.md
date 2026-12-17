@@ -1,8 +1,9 @@
 # API reference
 
-The service has three endpoints: `GET /health` to check that it can make
-predictions, `POST /predict` to get one, and `POST /predict/batch` to get many
-in one request. All speak JSON. While the server
+The service has four endpoints: `GET /health` to check that it can make
+predictions, `GET /model` to see which model is serving and how well it
+scored, `POST /predict` to get one prediction, and `POST /predict/batch` to
+get many in one request. All speak JSON. While the server
 runs, FastAPI also serves an interactive version of this reference at
 `/docs` (Swagger UI), `/redoc`, and the raw OpenAPI schema at `/openapi.json`.
 
@@ -27,6 +28,48 @@ The server starts even without a model, so the 503 makes the problem visible
 from outside instead of only in the logs. Fix it by training a model or
 pointing `MODEL_PATH` at one, then restarting the server: the model is loaded
 once, at startup.
+
+## `GET /model`
+
+Describes the model being served, from the `model.json` file that training
+writes next to the model: when it was trained, with which versions, on how
+many rows, and how it scored on the held-out test set next to a
+predict-the-mean baseline.
+
+```bash
+curl http://127.0.0.1:8000/model
+```
+
+**200 OK**:
+
+```json
+{
+  "trained_at": "2026-12-17T18:49:00+00:00",
+  "package_version": "0.1.0",
+  "sklearn_version": "1.9.1",
+  "feature_columns": ["MedInc", "HouseAge", "AveRooms", "AveBedrms",
+                      "Population", "AveOccup", "Latitude", "Longitude"],
+  "n_train_rows": 16512,
+  "n_test_rows": 4128,
+  "metrics": {"mae": 0.31, "rmse": 0.47, "r2": 0.83},
+  "baseline_metrics": {"mae": 0.91, "rmse": 1.14, "r2": 0.0},
+  "model_sha256": "<64 hex characters>"
+}
+```
+
+(The scores above are illustrative; the real ones come from your training run.)
+MAE and RMSE are in the target's units of $100,000, so an MAE of 0.31 means
+predictions are off by about $31,000 on average. `model_sha256` is the hash
+of the model file, so two deployments can be checked to serve the same model.
+
+| Status | Meaning |
+| --- | --- |
+| 404 | A model is loaded but its metadata is missing, unreadable, or belongs to a different model file. `detail` says which. Predictions still work; retrain to recreate the metadata. |
+| 503 | No model is loaded, as for `/health`. |
+
+A missing `model.json` does not make `/health` fail: the metadata describes
+the model but is not needed to use it, so it should not take the service out
+of a load balancer. Like the model, it is read once, at startup.
 
 ## `POST /predict`
 
@@ -175,5 +218,6 @@ The model is trained on the California Housing dataset, which comes from the
   52 years in the data, so a 90-year-old block group is treated like a
   52-year-old one. The API accepts such values but they add no information.
 
-Run `PYTHONPATH=src python -m ml_api.train` to see the model's error on the
-held-out test set next to a predict-the-mean baseline.
+`GET /model` shows the served model's error on the held-out test set next to
+a predict-the-mean baseline; `PYTHONPATH=src python -m ml_api.train` prints
+the same numbers when it trains.

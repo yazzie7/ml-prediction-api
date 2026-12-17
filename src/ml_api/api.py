@@ -9,6 +9,11 @@ or from the path in the ``MODEL_PATH`` environment variable. If it cannot be
 loaded the app still starts, but ``/health`` and the predict endpoints answer
 503 with the reason, so the problem is visible from outside instead of only in
 logs.
+
+``GET /model`` serves the metadata training wrote next to the model (when it
+was trained, its test scores, the model file's hash). The metadata is
+informational: if it is missing or belongs to another model file, predictions
+still work and only ``/model`` answers 404 with the reason.
 """
 
 from __future__ import annotations
@@ -17,6 +22,7 @@ import logging
 import os
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from pathlib import Path
 
 import pandas as pd
@@ -25,12 +31,18 @@ from sklearn.pipeline import Pipeline
 
 from ml_api import __version__
 from ml_api.data import FEATURE_COLUMNS
-from ml_api.model_store import DEFAULT_MODEL_PATH, ModelLoadError, load_model
+from ml_api.model_store import (
+    DEFAULT_MODEL_PATH,
+    ModelLoadError,
+    load_metadata,
+    load_model,
+)
 from ml_api.schemas import (
     BatchPredictionRequest,
     BatchPredictionResponse,
     HealthResponse,
     HouseFeatures,
+    ModelInfoResponse,
     PredictionResponse,
 )
 
@@ -60,12 +72,22 @@ def create_app(model_path: Path | None = None) -> FastAPI:
         path = model_path or model_path_from_env()
         app.state.model = None
         app.state.model_error = None
+        app.state.metadata = None
+        app.state.metadata_error = None
         try:
             app.state.model = load_model(path)
             logger.info("Loaded model from %s", path)
         except ModelLoadError as exc:
             app.state.model_error = str(exc)
             logger.error("Model not loaded: %s", exc)
+        if app.state.model is not None:
+            # Loaded right after the model, so the hash check in
+            # load_metadata() compares against the file that is being served.
+            try:
+                app.state.metadata = load_metadata(path)
+            except ModelLoadError as exc:
+                app.state.metadata_error = str(exc)
+                logger.warning("Model metadata not loaded: %s", exc)
         yield
 
     app = FastAPI(
@@ -84,6 +106,26 @@ def create_app(model_path: Path | None = None) -> FastAPI:
                 status="unavailable", detail=request.app.state.model_error
             )
         return HealthResponse(status="ok")
+
+    @app.get(
+        "/model",
+        response_model=ModelInfoResponse,
+        responses={
+            404: {"description": "The model is loaded but has no usable metadata"},
+            503: {"description": "No model is loaded"},
+        },
+    )
+    def model_info(request: Request) -> ModelInfoResponse:
+        """Describe the model being served: when it was trained and how well."""
+        # 503 before 404: without a model there is nothing to describe.
+        loaded_model(request)
+        metadata = request.app.state.metadata
+        if metadata is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=request.app.state.metadata_error,
+            )
+        return ModelInfoResponse(**asdict(metadata))
 
     # Plain ``def`` routes (not ``async def``): FastAPI runs them in a worker
     # thread, so a CPU-bound predict call does not block the event loop.
