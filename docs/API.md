@@ -220,4 +220,5 @@ The model is trained on the California Housing dataset, which comes from the
 
 `GET /model` shows the served model's error on the held-out test set next to
 a predict-the-mean baseline; `PYTHONPATH=src python -m ml_api.train` prints
-the same numbers when it trains.
+the same numbers when it trains, plus a cross-validation score that shows how
+much the error varies between splits of the training data.

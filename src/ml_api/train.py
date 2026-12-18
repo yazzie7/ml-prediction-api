@@ -1,8 +1,9 @@
 """Build, train and evaluate the house-price model.
 
 Run ``python -m ml_api.train`` (with ``src`` on ``PYTHONPATH``) to train on
-the real dataset, print test-set metrics next to a naive baseline and save the
-fitted pipeline for the API to load, with its metadata next to it.
+the real dataset, print cross-validation and test-set metrics next to a naive
+baseline and save the fitted pipeline for the API to load, with its metadata
+next to it.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from statistics import mean, stdev
 
 import pandas as pd
 import sklearn
@@ -19,6 +21,7 @@ from sklearn.base import RegressorMixin
 from sklearn.dummy import DummyRegressor
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_error
+from sklearn.model_selection import KFold, cross_val_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer
 
@@ -39,6 +42,9 @@ from ml_api.model_store import (
     save_model,
 )
 
+#: Number of cross-validation folds: each one fits on 80% of the training rows.
+CV_FOLDS: int = 5
+
 
 @dataclass(frozen=True)
 class RegressionMetrics:
@@ -47,6 +53,23 @@ class RegressionMetrics:
     mae: float
     rmse: float
     r2: float
+
+
+@dataclass(frozen=True)
+class CrossValidationResult:
+    """RMSE of each cross-validation fold, in target units ($100,000)."""
+
+    fold_rmses: tuple[float, ...]
+
+    @property
+    def rmse_mean(self) -> float:
+        """Average RMSE over the folds."""
+        return mean(self.fold_rmses)
+
+    @property
+    def rmse_std(self) -> float:
+        """Sample standard deviation: how much the score depends on the split."""
+        return stdev(self.fold_rmses)
 
 
 @dataclass(frozen=True)
@@ -78,6 +101,35 @@ def evaluate(
         rmse=float(root_mean_squared_error(y, predictions)),
         r2=float(r2_score(y, predictions)),
     )
+
+
+def cross_validate_rmse(
+    X: pd.DataFrame,
+    y: pd.Series,
+    n_splits: int = CV_FOLDS,
+    random_state: int = DEFAULT_RANDOM_STATE,
+) -> CrossValidationResult:
+    """Score the pipeline by k-fold cross-validation. Pass training data only.
+
+    Folds are shuffled so the score does not depend on row order. The raw
+    dataset is ordered by location, so unshuffled folds of it would each be a
+    region missing from the training rows. ``train_test_data`` already
+    shuffles, but this function should not rely on its caller for that.
+
+    Like the random test split, shuffled folds measure error for new block
+    groups in areas the model has seen, not for entirely unseen regions.
+    """
+    folds = KFold(n_splits=n_splits, shuffle=True, random_state=random_state)
+    # scikit-learn scores are "higher is better", so errors come back negated.
+    scores = cross_val_score(
+        build_pipeline(random_state),
+        X,
+        y,
+        cv=folds,
+        scoring="neg_root_mean_squared_error",
+        error_score="raise",
+    )
+    return CrossValidationResult(tuple(float(-score) for score in scores))
 
 
 def train_and_evaluate(
@@ -126,6 +178,14 @@ def format_metrics(name: str, metrics: RegressionMetrics) -> str:
     )
 
 
+def format_cross_validation(result: CrossValidationResult) -> str:
+    """Return one printable line with the mean and spread of the fold scores."""
+    return (
+        f"{'model CV':<10} RMSE={result.rmse_mean:.3f} +/- {result.rmse_std:.3f} "
+        f"({len(result.fold_rmses)} folds of the training set)"
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     """Train on the real dataset, print the results, save the model and metadata."""
     parser = argparse.ArgumentParser(description="Train the house-price model.")
@@ -138,7 +198,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     split = train_test_data(load_housing_data())
+    cross_validation = cross_validate_rmse(split.X_train, split.y_train)
     result = train_and_evaluate(split)
+    print(format_cross_validation(cross_validation))
     print(format_metrics("baseline", result.baseline_metrics))
     print(format_metrics("model", result.metrics))
     save_model(result.pipeline, args.output)

@@ -78,6 +78,13 @@ from `models/model.joblib`, or from the path in the `MODEL_PATH` environment
 variable. Without a model it still starts, but `/health` and `/predict` return
 503 with the reason.
 
+Training prints two kinds of score. The `model CV` line is 5-fold
+cross-validation on the training set: the average RMSE and how much it varies
+from fold to fold, which shows whether the result depends on a lucky split. The
+`baseline` and `model` lines are scores on the held-out test set, which
+cross-validation never sees. Use the CV score to compare model changes, and the
+test score only as the final estimate.
+
 The model is saved to `models/model.joblib` (change it with `--output`). It is not
 committed: retrain to recreate it, and whenever the scikit-learn version changes.
 Model files are pickles, so only load ones you trained yourself.

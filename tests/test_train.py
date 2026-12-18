@@ -6,14 +6,18 @@ import numpy as np
 import pandas as pd
 import pytest
 import sklearn
+from sklearn.model_selection import cross_val_score
 
 from ml_api import __version__, data, train
 from ml_api.data import FEATURE_COLUMNS, train_test_data
 from ml_api.model_store import file_sha256, load_metadata, load_model
 from ml_api.train import (
+    CrossValidationResult,
     build_metadata,
     build_pipeline,
+    cross_validate_rmse,
     evaluate,
+    format_cross_validation,
     train_and_evaluate,
 )
 
@@ -55,6 +59,56 @@ def test_training_is_reproducible(housing_frame):
     assert first.metrics == second.metrics
 
 
+def test_cross_validation_summarizes_fold_scores():
+    result = CrossValidationResult(fold_rmses=(1.0, 2.0, 3.0))
+
+    assert result.rmse_mean == pytest.approx(2.0)
+    assert result.rmse_std == pytest.approx(1.0)
+    assert "RMSE=2.000 +/- 1.000 (3 folds" in format_cross_validation(result)
+
+
+def test_cross_validation_scores_every_fold_reproducibly(housing_frame):
+    X, y = data.split_features_target(housing_frame)
+
+    first = cross_validate_rmse(X, y, n_splits=4)
+    second = cross_validate_rmse(X, y, n_splits=4)
+
+    assert len(first.fold_rmses) == 4
+    # Positive errors (scikit-learn's are negated), better than guessing the mean.
+    assert all(0 < rmse < y.std() for rmse in first.fold_rmses)
+    assert first == second
+
+
+def test_cross_validation_shuffles_ordered_rows(housing_frame):
+    """Sorted rows make unshuffled folds score the model on unseen ranges."""
+    X, y = data.split_features_target(housing_frame.sort_values("MedInc"))
+    unshuffled = -cross_val_score(
+        build_pipeline(), X, y, cv=5, scoring="neg_root_mean_squared_error"
+    )
+
+    assert cross_validate_rmse(X, y).rmse_mean < unshuffled.mean()
+
+
+def test_main_cross_validates_on_training_rows_only(
+    monkeypatch, tmp_path, housing_frame
+):
+    seen = []
+
+    def fake_cross_validate(X, y):
+        seen.append((X, y))
+        return CrossValidationResult(fold_rmses=(1.0, 2.0))
+
+    monkeypatch.setattr(train, "load_housing_data", lambda: housing_frame)
+    monkeypatch.setattr(train, "cross_validate_rmse", fake_cross_validate)
+
+    train.main(["--output", str(tmp_path / "model.joblib")])
+
+    split = train_test_data(housing_frame)
+    [(X, y)] = seen
+    pd.testing.assert_frame_equal(X, split.X_train)
+    pd.testing.assert_series_equal(y, split.y_train)
+
+
 def test_pipeline_predicts_from_raw_features(housing_frame):
     """Callers pass the 8 raw columns; the pipeline adds its own features."""
     split = train_test_data(housing_frame)
@@ -76,8 +130,9 @@ def test_main_prints_metrics_and_saves_model(
     train.main(["--output", str(path)])
 
     output = capsys.readouterr().out
+    assert "model CV" in output
     assert "baseline" in output
-    assert "model" in output
+    assert "\nmodel  " in output
     assert path.is_file()
     # load_metadata also checks that the metadata hashes to this model file.
     assert load_metadata(path).model_sha256 == file_sha256(path)
