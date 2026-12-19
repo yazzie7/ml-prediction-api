@@ -5,6 +5,7 @@ functions behind the routes, so they would catch a mistake in the wiring
 between validation, the model and the response.
 """
 
+import json
 from dataclasses import asdict, fields
 
 import pytest
@@ -19,7 +20,13 @@ from ml_api.api import (
     predict_values,
 )
 from ml_api.data import FEATURE_COLUMNS, train_test_data
-from ml_api.model_store import ModelMetadata, file_sha256, save_metadata, save_model
+from ml_api.model_store import (
+    ModelMetadata,
+    file_sha256,
+    metadata_path,
+    save_metadata,
+    save_model,
+)
 from ml_api.schemas import MAX_BATCH_SIZE, HouseFeatures, ModelInfoResponse
 from ml_api.train import build_pipeline
 
@@ -275,6 +282,7 @@ def write_metadata(model_path, model_sha256=None):
         metrics={"mae": 0.3, "rmse": 0.45, "r2": 0.8},
         baseline_metrics={"mae": 0.9, "rmse": 1.1, "r2": 0.0},
         model_sha256=model_sha256 or file_sha256(model_path),
+        cross_validation={"rmse_mean": 0.46, "rmse_std": 0.02, "n_folds": 5},
     )
     save_metadata(metadata, model_path)
     return metadata
@@ -288,6 +296,21 @@ def test_model_info_serves_the_saved_metadata(model_path):
 
     assert response.status_code == 200
     assert response.json() == asdict(metadata)
+
+
+def test_model_info_supports_metadata_saved_before_cross_validation(model_path):
+    """An older model.json has no such key; it must not turn into a 404 or 500."""
+    write_metadata(model_path)
+    path = metadata_path(model_path)
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    del saved["cross_validation"]
+    path.write_text(json.dumps(saved), encoding="utf-8")
+
+    with TestClient(create_app(model_path)) as test_client:
+        response = test_client.get("/model")
+
+    assert response.status_code == 200
+    assert response.json() == {**saved, "cross_validation": None}
 
 
 def test_response_schema_has_exactly_the_metadata_fields():

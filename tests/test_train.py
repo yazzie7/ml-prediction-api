@@ -65,6 +65,7 @@ def test_cross_validation_summarizes_fold_scores():
     assert result.rmse_mean == pytest.approx(2.0)
     assert result.rmse_std == pytest.approx(1.0)
     assert "RMSE=2.000 +/- 1.000 (3 folds" in format_cross_validation(result)
+    assert result.summary() == {"rmse_mean": 2.0, "rmse_std": 1.0, "n_folds": 3}
 
 
 def test_cross_validation_scores_every_fold_reproducibly(housing_frame):
@@ -101,8 +102,12 @@ def test_main_cross_validates_on_training_rows_only(
     monkeypatch.setattr(train, "load_housing_data", lambda: housing_frame)
     monkeypatch.setattr(train, "cross_validate_rmse", fake_cross_validate)
 
-    train.main(["--output", str(tmp_path / "model.joblib")])
+    path = tmp_path / "model.joblib"
+    train.main(["--output", str(path)])
 
+    # The score that was computed is the one saved, not a recomputed one.
+    saved = load_metadata(path).cross_validation
+    assert saved == CrossValidationResult(fold_rmses=(1.0, 2.0)).summary()
     split = train_test_data(housing_frame)
     [(X, y)] = seen
     pd.testing.assert_frame_equal(X, split.X_train)
@@ -141,9 +146,12 @@ def test_main_prints_metrics_and_saves_model(
 def test_build_metadata_describes_the_run(housing_frame):
     split = train_test_data(housing_frame)
     result = train_and_evaluate(split)
+    cross_validation = CrossValidationResult(fold_rmses=(1.0, 2.0, 3.0))
     trained_at = datetime(2026, 12, 16, 18, 49, tzinfo=timezone.utc)
 
-    metadata = build_metadata(result, split, "abc123", trained_at=trained_at)
+    metadata = build_metadata(
+        result, cross_validation, split, "abc123", trained_at=trained_at
+    )
 
     assert metadata.trained_at == "2026-12-16T18:49:00+00:00"
     assert metadata.package_version == __version__
@@ -157,12 +165,18 @@ def test_build_metadata_describes_the_run(housing_frame):
     }
     assert metadata.baseline_metrics["rmse"] == result.baseline_metrics.rmse
     assert metadata.model_sha256 == "abc123"
+    assert metadata.cross_validation == cross_validation.summary()
 
 
 def test_build_metadata_defaults_to_now_in_utc(housing_frame):
     split = train_test_data(housing_frame)
 
-    metadata = build_metadata(train_and_evaluate(split), split, "abc123")
+    metadata = build_metadata(
+        train_and_evaluate(split),
+        CrossValidationResult(fold_rmses=(1.0, 2.0)),
+        split,
+        "abc123",
+    )
 
     assert datetime.fromisoformat(metadata.trained_at).utcoffset() == timedelta(0)
 

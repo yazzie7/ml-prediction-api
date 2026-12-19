@@ -96,6 +96,14 @@ class BatchPredictionResponse(BaseModel):
     )
 
 
+class CrossValidationInfo(BaseModel):
+    """RMSE over the cross-validation folds, in units of $100,000."""
+
+    rmse_mean: float = Field(description="Average RMSE over the folds")
+    rmse_std: float = Field(description="Standard deviation of the folds' RMSE")
+    n_folds: int = Field(description="Number of folds")
+
+
 class ModelInfoResponse(BaseModel):
     """Which model is serving and how well it scored when it was trained.
 
@@ -116,6 +124,10 @@ class ModelInfoResponse(BaseModel):
         description="The same scores for a predict-the-mean baseline"
     )
     model_sha256: str = Field(description="SHA-256 of the model file being served")
+    cross_validation: CrossValidationInfo | None = Field(
+        default=None,
+        description="Cross-validation on the training rows; null if not recorded",
+    )
 
 
 class HealthResponse(BaseModel):

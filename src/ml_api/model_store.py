@@ -4,7 +4,7 @@ joblib files are pickles, and loading a pickle can run arbitrary code. Only
 load model files you produced yourself.
 
 Next to each model, training writes a small JSON file of metadata (when it was
-trained, with which library versions, on how many rows, and its test scores).
+trained, with which library versions, on how many rows, and how it scored).
 It is plain JSON rather than part of the pickle so it can be read, diffed and
 served without unpickling anything.
 """
@@ -40,6 +40,10 @@ class ModelMetadata:
     name (``mae``, ``rmse``, ``r2``). ``model_sha256`` is the hash of the
     model file the metadata describes, so a model and metadata from two
     different training runs are detected rather than silently paired.
+
+    ``cross_validation`` summarizes the fold scores on the training set
+    (``rmse_mean``, ``rmse_std``, ``n_folds``). It was added after the first
+    models were saved, so it is optional: ``None`` means "not recorded".
     """
 
     trained_at: str
@@ -51,6 +55,7 @@ class ModelMetadata:
     metrics: dict[str, float]
     baseline_metrics: dict[str, float]
     model_sha256: str
+    cross_validation: dict[str, float] | None = None
 
 
 def _write_atomically(path: Path, write: Callable[[Path], object]) -> None:

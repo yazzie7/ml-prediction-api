@@ -33,8 +33,8 @@ once, at startup.
 
 Describes the model being served, from the `model.json` file that training
 writes next to the model: when it was trained, with which versions, on how
-many rows, and how it scored on the held-out test set next to a
-predict-the-mean baseline.
+many rows, how it scored on the held-out test set next to a
+predict-the-mean baseline, and how much its error varied in cross-validation.
 
 ```bash
 curl http://127.0.0.1:8000/model
@@ -53,7 +53,8 @@ curl http://127.0.0.1:8000/model
   "n_test_rows": 4128,
   "metrics": {"mae": 0.31, "rmse": 0.47, "r2": 0.83},
   "baseline_metrics": {"mae": 0.91, "rmse": 1.14, "r2": 0.0},
-  "model_sha256": "<64 hex characters>"
+  "model_sha256": "<64 hex characters>",
+  "cross_validation": {"rmse_mean": 0.47, "rmse_std": 0.01, "n_folds": 5}
 }
 ```
 
@@ -61,6 +62,12 @@ curl http://127.0.0.1:8000/model
 MAE and RMSE are in the target's units of $100,000, so an MAE of 0.31 means
 predictions are off by about $31,000 on average. `model_sha256` is the hash
 of the model file, so two deployments can be checked to serve the same model.
+
+`cross_validation` comes from the training rows only: `rmse_mean` is the
+average error over the folds and `rmse_std` is how much it varied between
+them. A test `rmse` several `rmse_std` away from `rmse_mean` suggests the test
+split was unusually easy or hard. It is `null` for models trained before this
+score was recorded; retrain to add it.
 
 | Status | Meaning |
 | --- | --- |
@@ -220,5 +227,5 @@ The model is trained on the California Housing dataset, which comes from the
 
 `GET /model` shows the served model's error on the held-out test set next to
 a predict-the-mean baseline; `PYTHONPATH=src python -m ml_api.train` prints
-the same numbers when it trains, plus a cross-validation score that shows how
-much the error varies between splits of the training data.
+the same numbers when it trains. Both also give a cross-validation score that
+shows how much the error varies between splits of the training data.

@@ -2,12 +2,14 @@
 
 The reference is hand-written so it can explain units and caveats that a
 generated schema cannot, but hand-written docs drift. These tests check the
-two facts a client relies on most: which endpoints exist, and which fields
-``/predict`` takes with which limits. Prose and examples are left to review.
+facts a client relies on most: which endpoints exist, which fields
+``/predict`` takes with which limits, and which fields ``/model`` returns.
+Prose and the other examples are left to review.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -15,7 +17,7 @@ import pytest
 from fastapi.routing import APIRoute
 
 from ml_api.api import create_app
-from ml_api.schemas import MAX_BATCH_SIZE, HouseFeatures
+from ml_api.schemas import MAX_BATCH_SIZE, HouseFeatures, ModelInfoResponse
 
 API_DOC = Path(__file__).resolve().parent.parent / "docs" / "API.md"
 
@@ -98,3 +100,12 @@ def test_batch_size_limit_matches_the_code(doc_text):
     section = doc_text.split("## `POST /predict/batch`", 1)[1].split("\n## ", 1)[0]
 
     assert f"between 1 and {MAX_BATCH_SIZE} objects" in section
+
+
+def test_model_example_matches_the_response_schema(doc_text):
+    section = doc_text.split("## `GET /model`", 1)[1].split("\n## ", 1)[0]
+    example = json.loads(section.split("```json\n", 1)[1].split("```", 1)[0])
+
+    # A round trip through the schema drops unknown keys, fills in missing
+    # optional ones and rejects wrong types, so equality rules out all three.
+    assert ModelInfoResponse(**example).model_dump() == example

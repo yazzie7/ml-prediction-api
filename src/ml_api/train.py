@@ -71,6 +71,14 @@ class CrossValidationResult:
         """Sample standard deviation: how much the score depends on the split."""
         return stdev(self.fold_rmses)
 
+    def summary(self) -> dict[str, float]:
+        """Return the mean, spread and number of folds, as stored in metadata."""
+        return {
+            "rmse_mean": self.rmse_mean,
+            "rmse_std": self.rmse_std,
+            "n_folds": len(self.fold_rmses),
+        }
+
 
 @dataclass(frozen=True)
 class TrainingResult:
@@ -147,6 +155,7 @@ def train_and_evaluate(
 
 def build_metadata(
     result: TrainingResult,
+    cross_validation: CrossValidationResult,
     split: DatasetSplit,
     model_sha256: str,
     trained_at: datetime | None = None,
@@ -167,6 +176,7 @@ def build_metadata(
         metrics=asdict(result.metrics),
         baseline_metrics=asdict(result.baseline_metrics),
         model_sha256=model_sha256,
+        cross_validation=cross_validation.summary(),
     )
 
 
@@ -205,7 +215,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     print(format_metrics("model", result.metrics))
     save_model(result.pipeline, args.output)
     # Hash the file as written, so the metadata names exactly this artifact.
-    metadata = build_metadata(result, split, file_sha256(args.output))
+    metadata = build_metadata(
+        result, cross_validation, split, file_sha256(args.output)
+    )
     metadata_file = save_metadata(metadata, args.output)
     print(f"Saved model to {args.output} and its metadata to {metadata_file}")
 
