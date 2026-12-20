@@ -9,15 +9,17 @@ import sklearn
 from sklearn.model_selection import cross_val_score
 
 from ml_api import __version__, data, train
-from ml_api.data import FEATURE_COLUMNS, train_test_data
+from ml_api.data import FEATURE_COLUMNS, TARGET_COLUMN, train_test_data
 from ml_api.model_store import file_sha256, load_metadata, load_model
 from ml_api.train import (
     CrossValidationResult,
+    RegressionMetrics,
     build_metadata,
     build_pipeline,
     cross_validate_rmse,
     evaluate,
     format_cross_validation,
+    rmse_improvement,
     train_and_evaluate,
 )
 
@@ -141,6 +143,67 @@ def test_main_prints_metrics_and_saves_model(
     assert path.is_file()
     # load_metadata also checks that the metadata hashes to this model file.
     assert load_metadata(path).model_sha256 == file_sha256(path)
+
+
+@pytest.mark.parametrize(
+    ("model_rmse", "baseline_rmse", "expected"),
+    [
+        (0.5, 2.0, 0.75),
+        (2.0, 2.0, 0.0),
+        (3.0, 2.0, -0.5),  # worse than the baseline
+        (0.0, 0.0, 0.0),  # constant target: nothing to improve
+    ],
+)
+def test_rmse_improvement_is_relative_to_the_baseline(
+    model_rmse, baseline_rmse, expected
+):
+    def metrics(rmse):
+        return RegressionMetrics(mae=0.0, rmse=rmse, r2=0.0)
+
+    assert rmse_improvement(metrics(model_rmse), metrics(baseline_rmse)) == (
+        pytest.approx(expected)
+    )
+
+
+def test_main_keeps_the_old_model_when_the_new_one_learned_nothing(
+    monkeypatch, capsys, tmp_path, housing_frame
+):
+    """Shuffled targets have no link to the features, so nothing can be learned."""
+    target = housing_frame[TARGET_COLUMN]
+    shuffled = np.random.default_rng(0).permutation(target)
+    broken_frame = housing_frame.assign(**{TARGET_COLUMN: shuffled})
+    monkeypatch.setattr(train, "load_housing_data", lambda: broken_frame)
+    path = tmp_path / "model.joblib"
+    path.write_bytes(b"previous model")
+
+    with pytest.raises(SystemExit) as exit_info:
+        train.main(["--output", str(path)])
+
+    # sys.exit with a message prints it to stderr and exits with status 1.
+    assert "Model not saved" in str(exit_info.value)
+    assert "baseline" in capsys.readouterr().out  # the scores explain why
+    assert path.read_bytes() == b"previous model"
+    assert list(tmp_path.iterdir()) == [path]  # no metadata either
+
+
+def test_min_improvement_option_sets_the_limit(monkeypatch, tmp_path, housing_frame):
+    monkeypatch.setattr(train, "load_housing_data", lambda: housing_frame)
+    path = tmp_path / "model.joblib"
+
+    # The fixture's model passes the default limit, but is not 99% better.
+    with pytest.raises(SystemExit, match="at least 99.0% is required"):
+        train.main(["--output", str(path), "--min-improvement", "0.99"])
+
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("value", ["-0.1", "1", "nan", "lots"])
+def test_min_improvement_rejects_impossible_limits(capsys, value):
+    with pytest.raises(SystemExit) as exit_info:
+        train.main([f"--min-improvement={value}"])
+
+    assert exit_info.value.code == 2  # argparse's usage-error status
+    assert "--min-improvement" in capsys.readouterr().err
 
 
 def test_build_metadata_describes_the_run(housing_frame):

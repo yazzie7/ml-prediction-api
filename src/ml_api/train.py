@@ -3,12 +3,14 @@
 Run ``python -m ml_api.train`` (with ``src`` on ``PYTHONPATH``) to train on
 the real dataset, print cross-validation and test-set metrics next to a naive
 baseline and save the fitted pipeline for the API to load, with its metadata
-next to it.
+next to it. A model that does not clearly beat the baseline is not saved, and
+the command exits with status 1.
 """
 
 from __future__ import annotations
 
 import argparse
+import sys
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -44,6 +46,10 @@ from ml_api.model_store import (
 
 #: Number of cross-validation folds: each one fits on 80% of the training rows.
 CV_FOLDS: int = 5
+
+#: Smallest cut in test RMSE, as a fraction of the baseline's, worth saving.
+#: A floor that catches broken training runs, not a target for a good model.
+MIN_IMPROVEMENT: float = 0.2
 
 
 @dataclass(frozen=True)
@@ -153,6 +159,20 @@ def train_and_evaluate(
     )
 
 
+def rmse_improvement(
+    metrics: RegressionMetrics, baseline_metrics: RegressionMetrics
+) -> float:
+    """Return the fraction of the baseline's RMSE that the model removes.
+
+    1 is a perfect model, 0 is no better than the baseline, and a negative
+    value is worse than it. A baseline that is already perfect (a constant
+    target) leaves nothing to improve, so the result is 0.
+    """
+    if baseline_metrics.rmse == 0:
+        return 0.0
+    return 1 - metrics.rmse / baseline_metrics.rmse
+
+
 def build_metadata(
     result: TrainingResult,
     cross_validation: CrossValidationResult,
@@ -196,14 +216,33 @@ def format_cross_validation(result: CrossValidationResult) -> str:
     )
 
 
+def improvement_fraction(text: str) -> float:
+    """Parse a ``--min-improvement`` value: at least 0 and below 1."""
+    value = float(text)  # argparse reports the ValueError as a usage error
+    if not 0 <= value < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 0 and below 1, got {text}")
+    return value
+
+
 def main(argv: Sequence[str] | None = None) -> None:
-    """Train on the real dataset, print the results, save the model and metadata."""
+    """Train on the real dataset, print the results, save the model and metadata.
+
+    Exits with status 1, leaving any existing model in place, if the new one
+    does not beat the baseline by at least ``--min-improvement``.
+    """
     parser = argparse.ArgumentParser(description="Train the house-price model.")
     parser.add_argument(
         "--output",
         type=Path,
         default=DEFAULT_MODEL_PATH,
         help="where to save the model (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--min-improvement",
+        type=improvement_fraction,
+        default=MIN_IMPROVEMENT,
+        help="save the model only if its test RMSE is at least this fraction "
+        "below the baseline's (default: %(default)s)",
     )
     args = parser.parse_args(argv)
 
@@ -213,6 +252,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     print(format_cross_validation(cross_validation))
     print(format_metrics("baseline", result.baseline_metrics))
     print(format_metrics("model", result.metrics))
+    improvement = rmse_improvement(result.metrics, result.baseline_metrics)
+    if improvement < args.min_improvement:
+        sys.exit(
+            f"Model not saved: it improves on the baseline's test RMSE by "
+            f"{improvement:.1%}, but at least {args.min_improvement:.1%} is required."
+        )
     save_model(result.pipeline, args.output)
     # Hash the file as written, so the metadata names exactly this artifact.
     metadata = build_metadata(

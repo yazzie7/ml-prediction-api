@@ -85,6 +85,12 @@ from fold to fold, which shows whether the result depends on a lucky split. The
 cross-validation never sees. Use the CV score to compare model changes, and the
 test score only as the final estimate.
 
+A model is only saved if its test RMSE is at least 20% below the baseline's
+(change the limit with `--min-improvement`). Otherwise training exits with
+status 1 and leaves any existing model in place, which also makes the Docker
+build fail instead of producing an image with a useless model. The limit is a
+floor that catches broken runs, such as mixed-up data, not a sign of a good model.
+
 The model is saved to `models/model.joblib` (change it with `--output`). It is not
 committed: retrain to recreate it, and whenever the scikit-learn version changes.
 Model files are pickles, so only load ones you trained yourself.
