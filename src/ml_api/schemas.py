@@ -5,14 +5,15 @@ request maps straight onto the frame the model was trained on with no
 renaming layer in between.
 
 Validation rejects values that cannot describe a real census block group
-(negative counts, zero rooms, infinities) and locations outside California,
+(negative counts, zero rooms, more bedrooms than rooms, infinities) and
+locations outside California,
 which the model knows nothing about. It does not reject values that are merely
 unusual: the API should not guess where the training data ends.
 """
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 
 class HouseFeatures(BaseModel):
@@ -50,6 +51,25 @@ class HouseFeatures(BaseModel):
     Longitude: float = Field(
         ge=-125.0, le=-114.0, description="Degrees east (California)"
     )
+
+    @field_validator("AveBedrms")
+    @classmethod
+    def bedrooms_within_rooms(cls, value: float, info: ValidationInfo) -> float:
+        """Reject more bedrooms than rooms: a bedroom is one of the rooms.
+
+        Attached to ``AveBedrms`` rather than to the whole model, so the error's
+        ``loc`` names a field like every other validation error. Fields are
+        validated in declaration order, so ``AveRooms`` is already checked
+        here; if it failed, it is missing from ``info.data`` and its own error
+        is enough.
+        """
+        rooms = info.data.get("AveRooms")
+        if rooms is not None and value > rooms:
+            raise ValueError(
+                f"AveBedrms ({value}) cannot be greater than AveRooms ({rooms}): "
+                "bedrooms are counted among the rooms"
+            )
+        return value
 
 
 #: Most rows one ``/predict/batch`` request may carry. Bounds the memory and

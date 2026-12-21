@@ -150,6 +150,7 @@ def test_corrupt_model_file_gives_503_not_a_crash(tmp_path):
         ({"Latitude": 51.5}, "Latitude"),  # outside California
         ({"AveRooms": "many"}, "AveRooms"),  # not a number
         ({"MedIncome": 3.0}, "MedIncome"),  # typo: unknown field
+        ({"AveBedrms": 50.0}, "AveBedrms"),  # more bedrooms than rooms
     ],
 )
 def test_invalid_field_gives_422_naming_it(client, change, bad_field):

@@ -46,3 +46,24 @@ def test_missing_field_rejected():
 def test_unknown_field_rejected_so_typos_fail_loudly():
     with pytest.raises(ValidationError, match="MedIncome"):
         HouseFeatures(**VALID, MedIncome=3.0)
+
+
+def test_more_bedrooms_than_rooms_rejected():
+    with pytest.raises(ValidationError, match="AveBedrms.*cannot be greater"):
+        HouseFeatures(**{**VALID, "AveRooms": 2.0, "AveBedrms": 2.5})
+
+
+def test_bedrooms_equal_to_rooms_accepted():
+    # Every room a bedroom (a studio-like block group) is unusual, not impossible.
+    features = HouseFeatures(**{**VALID, "AveRooms": 2.0, "AveBedrms": 2.0})
+
+    assert features.AveBedrms == features.AveRooms
+
+
+def test_invalid_rooms_reported_without_a_second_bedrooms_error():
+    # When AveRooms itself fails, there is nothing to compare AveBedrms to,
+    # so the client sees one error about the real problem.
+    with pytest.raises(ValidationError) as excinfo:
+        HouseFeatures(**{**VALID, "AveRooms": 0.0, "AveBedrms": 1.0})
+
+    assert [error["loc"] for error in excinfo.value.errors()] == [("AveRooms",)]

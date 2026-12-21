@@ -17,6 +17,7 @@ curl -X POST http://127.0.0.1:8000/predict \
 | `requests/invalid_outside_california.json` | Seattle coordinates: rejected, the model only knows California | 422 |
 | `requests/invalid_unknown_field.json` | Typo `MedIncome` instead of `MedInc`: unknown fields are errors, not ignored | 422 |
 | `requests/invalid_negative_population.json` | A count below zero cannot describe a real block group | 422 |
+| `requests/invalid_more_bedrooms_than_rooms.json` | More bedrooms than rooms per household: a bedroom is one of the rooms | 422 |
 
 Only `berkeley.json` is a real row of the dataset; the other valid examples
 are illustrative values for their area. Income is in units of $10,000 and the

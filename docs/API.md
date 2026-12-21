@@ -99,7 +99,9 @@ any other field is an error. The names match the dataset's columns.
 | `Latitude` | Degrees north | 32 to 42 |
 | `Longitude` | Degrees east (negative: west of Greenwich) | -125 to -114 |
 
-`NaN` and infinite values are rejected. The latitude and longitude limits are
+`NaN` and infinite values are rejected, and so is an `AveBedrms` greater than
+`AveRooms`: bedrooms are counted among the rooms, so such a block group
+cannot exist (equal values are accepted). The latitude and longitude limits are
 a rectangle around California: the model has never seen anywhere else, so it
 refuses to guess. Values that are unusual but possible, such as a block group
 with 30 rooms per household, are accepted.
