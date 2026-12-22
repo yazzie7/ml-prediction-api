@@ -20,4 +20,9 @@ def housing_frame() -> pd.DataFrame:
         columns=FEATURE_COLUMNS,
     )
     frame[TARGET_COLUMN] = 0.4 * frame["MedInc"] + rng.normal(0, 0.1, n_rows)
+    # Keep the rows ones the API accepts: inside California, and with fewer
+    # bedrooms than rooms. Drawn last so the other columns stay as they were.
+    frame["AveBedrms"] = frame["AveRooms"] * rng.uniform(0.1, 0.5, n_rows)
+    frame["Latitude"] = rng.uniform(32.6, 41.9, n_rows)
+    frame["Longitude"] = rng.uniform(-124.3, -114.4, n_rows)
     return frame

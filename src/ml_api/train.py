@@ -1,10 +1,11 @@
 """Build, train and evaluate the house-price model.
 
 Run ``python -m ml_api.train`` (with ``src`` on ``PYTHONPATH``) to train on
-the real dataset, print cross-validation and test-set metrics next to a naive
-baseline and save the fitted pipeline for the API to load, with its metadata
-next to it. A model that does not clearly beat the baseline is not saved, and
-the command exits with status 1.
+the real dataset, report any rows the API would refuse to score, print
+cross-validation and test-set metrics next to a naive baseline and save the
+fitted pipeline for the API to load, with its metadata next to it. A model
+that does not clearly beat the baseline is not saved, and the command exits
+with status 1.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from ml_api.data import (
     load_housing_data,
     train_test_data,
 )
+from ml_api.data_checks import format_data_check, rows_rejected_by_api
 from ml_api.features import add_ratio_features
 from ml_api.model_store import (
     DEFAULT_MODEL_PATH,
@@ -246,7 +248,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
 
-    split = train_test_data(load_housing_data())
+    frame = load_housing_data()
+    # Informational: a few odd census rows do not make the model unusable,
+    # but they show whether the API's input rules match the real data.
+    print(format_data_check(rows_rejected_by_api(frame), len(frame)))
+    split = train_test_data(frame)
     cross_validation = cross_validate_rmse(split.X_train, split.y_train)
     result = train_and_evaluate(split)
     print(format_cross_validation(cross_validation))

@@ -85,6 +85,14 @@ from fold to fold, which shows whether the result depends on a lucky split. The
 cross-validation never sees. Use the CV score to compare model changes, and the
 test score only as the final estimate.
 
+Before training, a `data check` line counts the dataset rows that the API
+would reject with 422 (for example more bedrooms than rooms, or a location
+outside California) and shows the first few with the reason. It runs the
+API's own request schema over the data, so the two cannot disagree. Any
+rejected row means either the data needs a closer look or an API rule is too
+strict for inputs like the ones the model learned from. It is a report, not
+a gate: training continues either way.
+
 A model is only saved if its test RMSE is at least 20% below the baseline's
 (change the limit with `--min-improvement`). Otherwise training exits with
 status 1 and leaves any existing model in place, which also makes the Docker

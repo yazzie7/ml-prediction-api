@@ -137,6 +137,8 @@ def test_main_prints_metrics_and_saves_model(
     train.main(["--output", str(path)])
 
     output = capsys.readouterr().out
+    rows = len(housing_frame)
+    assert f"data check 0 of {rows} rows would be rejected by the API" in output
     assert "model CV" in output
     assert "baseline" in output
     assert "\nmodel  " in output
@@ -258,3 +260,20 @@ def test_model_trained_as_script_loads_elsewhere(monkeypatch, tmp_path, housing_
 
     prediction = load_model(path).predict(housing_frame[data.FEATURE_COLUMNS].head(1))
     assert prediction.shape == (1,)
+
+
+def test_main_reports_rows_the_api_would_reject_but_still_trains(
+    monkeypatch, capsys, tmp_path, housing_frame
+):
+    frame = housing_frame.copy()
+    frame.loc[frame.index[7], "Longitude"] = -100.0
+    monkeypatch.setattr(train, "load_housing_data", lambda: frame)
+    path = tmp_path / "model.joblib"
+
+    train.main(["--output", str(path)])
+
+    output = capsys.readouterr().out
+    assert f"data check 1 of {len(frame)} rows would be rejected" in output
+    assert f"  row {frame.index[7]}: Longitude: " in output
+    # A report, not a gate: odd census rows alone do not block a model.
+    assert path.is_file()
