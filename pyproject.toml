@@ -1,3 +1,18 @@
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 88
+# The oldest Python that CI tests; pyupgrade rules may use its syntax.
+target-version = "py311"
+
+[tool.ruff.lint]
+# E/W: pycodestyle, F: pyflakes (unused names, undefined names),
+# I: import order, B: bugbear (likely bugs), UP: pyupgrade (outdated syntax).
+select = ["E", "W", "F", "I", "B", "UP"]
+
+[tool.ruff.format]
+# Leave the code samples in the docs as written: they are laid out to be
+# read next to the curl examples, not to match the source style.
+exclude = ["*.md"]

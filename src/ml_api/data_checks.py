@@ -54,7 +54,7 @@ def rows_rejected_by_api(frame: pd.DataFrame) -> list[RejectedRow]:
     """
     rejected = []
     records = frame[FEATURE_COLUMNS].to_dict("records")
-    for index, record in zip(frame.index, records):
+    for index, record in zip(frame.index, records, strict=True):
         try:
             HouseFeatures.model_validate(record)
         except ValidationError as error:

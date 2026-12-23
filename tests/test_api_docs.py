@@ -79,7 +79,9 @@ def test_documented_fields_reads_only_field_rows():
 
 def test_every_field_is_documented_with_its_real_limits(doc_text):
     properties = HouseFeatures.model_json_schema()["properties"]
-    expected = {name: describe_constraints(schema) for name, schema in properties.items()}
+    expected = {
+        name: describe_constraints(schema) for name, schema in properties.items()
+    }
 
     # Comparing whole dicts catches missing, extra and wrong rows at once.
     assert documented_fields(doc_text) == expected

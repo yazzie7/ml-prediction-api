@@ -14,7 +14,7 @@ import argparse
 import sys
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from statistics import mean, stdev
 
@@ -187,7 +187,7 @@ def build_metadata(
     ``trained_at`` defaults to now, in UTC, so timestamps from machines in
     different time zones compare correctly.
     """
-    trained_at = trained_at or datetime.now(timezone.utc)
+    trained_at = trained_at or datetime.now(UTC)
     return ModelMetadata(
         trained_at=trained_at.isoformat(timespec="seconds"),
         package_version=__version__,
@@ -266,9 +266,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         )
     save_model(result.pipeline, args.output)
     # Hash the file as written, so the metadata names exactly this artifact.
-    metadata = build_metadata(
-        result, cross_validation, split, file_sha256(args.output)
-    )
+    metadata = build_metadata(result, cross_validation, split, file_sha256(args.output))
     metadata_file = save_metadata(metadata, args.output)
     print(f"Saved model to {args.output} and its metadata to {metadata_file}")
 

@@ -3,3 +3,7 @@
 
 pytest>=8.2
 httpx>=0.27
+
+# Linter and formatter. Pinned exactly: new ruff releases add rules, and CI
+# should not start failing on code nobody changed.
+ruff==0.16.9

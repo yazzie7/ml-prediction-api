@@ -76,6 +76,9 @@ class HouseFeatures(BaseModel):
 #: CPU time a single request can take; bigger jobs are split by the client.
 MAX_BATCH_SIZE = 1000
 
+#: The single-row examples, reused so the batch example cannot drift from them.
+_FEATURE_EXAMPLES = HouseFeatures.model_config["json_schema_extra"]["examples"]
+
 
 class BatchPredictionRequest(BaseModel):
     """Several block groups to score in one request.
@@ -86,11 +89,7 @@ class BatchPredictionRequest(BaseModel):
 
     model_config = ConfigDict(
         extra="forbid",
-        json_schema_extra={
-            "examples": [
-                {"instances": HouseFeatures.model_config["json_schema_extra"]["examples"]}
-            ]
-        },
+        json_schema_extra={"examples": [{"instances": _FEATURE_EXAMPLES}]},
     )
 
     instances: list[HouseFeatures] = Field(

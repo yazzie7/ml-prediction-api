@@ -69,6 +69,7 @@ docker run --rm -p 8000:8000 -v "$PWD/models:/models:ro" \
 ```bash
 pip install -r requirements-dev.txt   # runtime + test dependencies
 python -m pytest -q
+ruff check . && ruff format --check .   # lint and formatting, as CI runs them
 PYTHONPATH=src python -m ml_api.train   # train, print metrics, save the model
 PYTHONPATH=src uvicorn ml_api.api:app   # serve it on http://127.0.0.1:8000
 ```
@@ -123,3 +124,11 @@ and pull request, on Python 3.11, 3.12 (the version in the Docker image) and
 3.13. Because the tests are offline, CI never downloads the dataset. A newer
 push to the same branch cancels the older run, and the workflow token can only
 read the repository.
+
+A separate `lint` job runs [ruff](https://docs.astral.sh/ruff/) once:
+`ruff check` for likely bugs, unused or undefined names, import order and
+outdated syntax (rules configured in `pyproject.toml`), and
+`ruff format --check` so the code keeps one layout. Run `ruff format .` to
+fix formatting and `ruff check --fix .` for the findings ruff can fix itself.
+The ruff version is pinned in `requirements-dev.txt`, because new releases add
+rules and CI should not fail on code nobody changed.

@@ -1,6 +1,6 @@
 import runpy
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pandas as pd
@@ -38,7 +38,9 @@ def test_evaluate_matches_hand_calculated_metrics():
     y = pd.Series([1.0, 2.0, 3.0])
 
     # Errors are 0, 0 and 2. Squared error 4, total variance around the mean 2.
-    metrics = evaluate(FixedPredictions([1.0, 2.0, 5.0]), pd.DataFrame(index=y.index), y)
+    metrics = evaluate(
+        FixedPredictions([1.0, 2.0, 5.0]), pd.DataFrame(index=y.index), y
+    )
 
     assert metrics.mae == pytest.approx(2 / 3)
     assert metrics.rmse == pytest.approx((4 / 3) ** 0.5)
@@ -212,7 +214,7 @@ def test_build_metadata_describes_the_run(housing_frame):
     split = train_test_data(housing_frame)
     result = train_and_evaluate(split)
     cross_validation = CrossValidationResult(fold_rmses=(1.0, 2.0, 3.0))
-    trained_at = datetime(2026, 12, 16, 18, 49, tzinfo=timezone.utc)
+    trained_at = datetime(2026, 12, 16, 18, 49, tzinfo=UTC)
 
     metadata = build_metadata(
         result, cross_validation, split, "abc123", trained_at=trained_at

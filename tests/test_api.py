@@ -83,7 +83,9 @@ def test_predict_value_converts_target_units_to_dollars():
             assert list(X.columns) == FEATURE_COLUMNS  # training column order
             return [2.5]
 
-    assert predict_value(FixedModel(), HouseFeatures(**EXAMPLE)) == 2.5 * TARGET_UNIT_USD
+    assert (
+        predict_value(FixedModel(), HouseFeatures(**EXAMPLE)) == 2.5 * TARGET_UNIT_USD
+    )
 
 
 def test_model_is_loaded_once_not_per_request(monkeypatch, model_path):
@@ -216,7 +218,11 @@ def test_predict_values_calls_the_model_once_for_all_rows():
 
     rows = [HouseFeatures(**EXAMPLE)] * 3
 
-    assert predict_values(RecordingModel(), rows) == [0, TARGET_UNIT_USD, 2 * TARGET_UNIT_USD]
+    assert predict_values(RecordingModel(), rows) == [
+        0,
+        TARGET_UNIT_USD,
+        2 * TARGET_UNIT_USD,
+    ]
     assert calls == [3]
 
 
@@ -262,7 +268,9 @@ def test_batch_body_must_be_an_object_with_only_instances(client, body):
 
 
 def test_batch_503_without_model(client_without_model):
-    response = client_without_model.post("/predict/batch", json={"instances": [EXAMPLE]})
+    response = client_without_model.post(
+        "/predict/batch", json={"instances": [EXAMPLE]}
+    )
 
     assert response.status_code == 503
     assert "missing.joblib" in response.json()["detail"]
@@ -316,7 +324,9 @@ def test_model_info_supports_metadata_saved_before_cross_validation(model_path):
 
 def test_response_schema_has_exactly_the_metadata_fields():
     # If ModelMetadata gains a field, the API must expose it too (or this fails).
-    assert set(ModelInfoResponse.model_fields) == {f.name for f in fields(ModelMetadata)}
+    assert set(ModelInfoResponse.model_fields) == {
+        f.name for f in fields(ModelMetadata)
+    }
 
 
 def test_model_info_404_without_metadata_but_predictions_still_work(client):
