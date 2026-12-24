@@ -4,11 +4,14 @@ import joblib
 import numpy as np
 import pytest
 import sklearn.base
+from sklearn.dummy import DummyRegressor
+from sklearn.pipeline import Pipeline
 
-from ml_api.data import train_test_data
+from ml_api.data import FEATURE_COLUMNS, train_test_data
 from ml_api.model_store import (
     ModelLoadError,
     ModelMetadata,
+    check_feature_columns,
     file_sha256,
     load_metadata,
     load_model,
@@ -95,6 +98,50 @@ def test_file_without_a_pipeline_is_rejected(tmp_path):
 
     with pytest.raises(ModelLoadError, match="dict, not a scikit-learn Pipeline"):
         load_model(path)
+
+
+def test_model_trained_on_the_api_columns_passes_the_check(pipeline):
+    check_feature_columns(pipeline)  # does not raise
+
+
+def test_model_trained_on_other_columns_is_rejected_at_load(tmp_path, split):
+    renamed = split.X_train.rename(columns={"MedInc": "MedianIncome"})
+    path = tmp_path / "model.joblib"
+    save_model(build_pipeline().fit(renamed, split.y_train), path)
+
+    with pytest.raises(ModelLoadError) as excinfo:
+        load_model(path)
+
+    message = str(excinfo.value)
+    assert str(path) in message
+    assert "missing ['MedInc']" in message
+    assert "unexpected ['MedianIncome']" in message
+
+
+def test_model_missing_a_column_is_rejected(split):
+    fewer = split.X_train.drop(columns=["Population"])
+    model = Pipeline([("model", DummyRegressor())]).fit(fewer, split.y_train)
+
+    with pytest.raises(ModelLoadError, match=r"missing \['Population'\]"):
+        check_feature_columns(model)
+
+
+def test_model_with_columns_in_another_order_is_rejected(split):
+    reordered = split.X_train[list(reversed(FEATURE_COLUMNS))]
+    model = Pipeline([("model", DummyRegressor())]).fit(reordered, split.y_train)
+
+    with pytest.raises(ModelLoadError, match="different order"):
+        check_feature_columns(model)
+
+
+@pytest.mark.parametrize("fitted_on", ["nothing", "array"])
+def test_model_without_column_names_is_rejected(split, fitted_on):
+    model = Pipeline([("model", DummyRegressor())])
+    if fitted_on == "array":
+        model.fit(split.X_train.to_numpy(), split.y_train)
+
+    with pytest.raises(ModelLoadError, match="no recorded input columns"):
+        check_feature_columns(model)
 
 
 # --- Metadata ---------------------------------------------------------------

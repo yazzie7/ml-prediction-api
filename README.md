@@ -57,7 +57,10 @@ The container runs as a non-root user and has a Docker `HEALTHCHECK` that calls
 
 To serve a different model, mount it and point `MODEL_PATH` at it. It must have
 been trained with the same scikit-learn version as the image, or `/health`
-reports the mismatch:
+reports the mismatch. It must also have been trained on the API's eight
+input columns, with the same names in the same order; a model trained on
+anything else is refused at startup (503 from `/health`) rather than failing
+every prediction later:
 
 ```bash
 docker run --rm -p 8000:8000 -v "$PWD/models:/models:ro" \

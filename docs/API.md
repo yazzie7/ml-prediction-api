@@ -22,7 +22,7 @@ curl -i http://127.0.0.1:8000/health
 | Status | Body | Meaning |
 | --- | --- | --- |
 | 200 | `{"status": "ok", "detail": null}` | A model is loaded; `/predict` will work. |
-| 503 | `{"status": "unavailable", "detail": "<reason>"}` | No usable model. `detail` says why, for example `No model at models/model.joblib. Train one with: python -m ml_api.train`, or a scikit-learn version mismatch. |
+| 503 | `{"status": "unavailable", "detail": "<reason>"}` | No usable model. `detail` says why, for example `No model at models/model.joblib. Train one with: python -m ml_api.train`, a scikit-learn version mismatch, or a model trained on other input columns than the API sends. |
 
 The server starts even without a model, so the 503 makes the problem visible
 from outside instead of only in the logs. Fix it by training a model or

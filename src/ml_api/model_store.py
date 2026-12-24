@@ -16,13 +16,15 @@ import json
 import os
 import tempfile
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import joblib
 from sklearn.exceptions import InconsistentVersionWarning
 from sklearn.pipeline import Pipeline
+
+from ml_api.data import FEATURE_COLUMNS
 
 #: Default artifact location, relative to the directory the command runs in.
 DEFAULT_MODEL_PATH = Path("models/model.joblib")
@@ -127,11 +129,48 @@ def load_metadata(model_path: Path = DEFAULT_MODEL_PATH) -> ModelMetadata:
     return metadata
 
 
+def check_feature_columns(
+    model: Pipeline, expected: Sequence[str] = FEATURE_COLUMNS
+) -> None:
+    """Raise ``ModelLoadError`` unless ``model`` was fitted on ``expected``.
+
+    scikit-learn records the column names of the DataFrame a model was fitted
+    on (``feature_names_in_``). If they differ from the columns the API sends,
+    every ``predict`` call would raise (a 500 on each request while
+    ``/health`` says "ok"), so the model is refused when it is loaded
+    instead. The order is checked too, because scikit-learn's estimators
+    reject the same names in another order as well.
+    """
+    try:
+        fitted = list(model.feature_names_in_)
+    except AttributeError:
+        # Unfitted, or fitted on a bare array: no column names to compare.
+        raise ModelLoadError(
+            "The model has no recorded input columns: it is unfitted or was not "
+            "trained on a DataFrame. Retrain it with: python -m ml_api.train"
+        ) from None
+    if fitted != list(expected):
+        missing = [col for col in expected if col not in fitted]
+        unexpected = [col for col in fitted if col not in expected]
+        details = []
+        if missing:
+            details.append(f"missing {missing}")
+        if unexpected:
+            details.append(f"unexpected {unexpected}")
+        if not details:
+            details.append("same columns in a different order")
+        raise ModelLoadError(
+            f"The model was trained on other input columns than the API sends "
+            f"({'; '.join(details)}). Retrain it with: python -m ml_api.train"
+        )
+
+
 def load_model(path: Path = DEFAULT_MODEL_PATH) -> Pipeline:
     """Return the pipeline stored at ``path``.
 
     Raises ``ModelLoadError`` if the file is missing, cannot be read (truncated
-    or not a joblib file), does not hold a scikit-learn ``Pipeline``, or was
+    or not a joblib file), does not hold a scikit-learn ``Pipeline``, was not
+    fitted on the API's input columns (:func:`check_feature_columns`), or was
     saved with a different scikit-learn version. scikit-learn only warns about
     the last case, but the predictions could be silently wrong, so here it is
     an error. One exception type for every "this file is unusable" case lets
@@ -161,4 +200,9 @@ def load_model(path: Path = DEFAULT_MODEL_PATH) -> Pipeline:
         raise ModelLoadError(
             f"{path} holds a {type(model).__name__}, not a scikit-learn Pipeline."
         )
+    try:
+        check_feature_columns(model)
+    except ModelLoadError as exc:
+        # Name the file, as every other load error does.
+        raise ModelLoadError(f"{path}: {exc}") from None
     return model

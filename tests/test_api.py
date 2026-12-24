@@ -142,6 +142,23 @@ def test_corrupt_model_file_gives_503_not_a_crash(tmp_path):
     assert "Could not read" in response.json()["detail"]
 
 
+def test_model_trained_on_other_columns_gives_503_not_500s(tmp_path, housing_frame):
+    # Without the check at load time, /health would say "ok" and then every
+    # /predict call would fail with 500, because the columns do not match.
+    split = train_test_data(housing_frame)
+    renamed = split.X_train.rename(columns={"MedInc": "Income"})
+    path = tmp_path / "model.joblib"
+    save_model(build_pipeline().fit(renamed, split.y_train), path)
+
+    with TestClient(create_app(path)) as test_client:
+        health = test_client.get("/health")
+        prediction = test_client.post("/predict", json=EXAMPLE)
+
+    assert health.status_code == 503
+    assert "missing ['MedInc']" in health.json()["detail"]
+    assert prediction.status_code == 503
+
+
 # --- Invalid requests: 422 that points at the problem -----------------------
 
 
