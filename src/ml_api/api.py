@@ -14,6 +14,9 @@ logs.
 was trained, its test scores, the model file's hash). The metadata is
 informational: if it is missing or belongs to another model file, predictions
 still work and only ``/model`` answers 404 with the reason.
+
+Every response has an ``X-Request-ID`` header and every request one line in
+the ``ml_api.access`` log (see :mod:`ml_api.request_log`).
 """
 
 from __future__ import annotations
@@ -37,6 +40,7 @@ from ml_api.model_store import (
     load_metadata,
     load_model,
 )
+from ml_api.request_log import log_requests
 from ml_api.schemas import (
     BatchPredictionRequest,
     BatchPredictionResponse,
@@ -96,6 +100,9 @@ def create_app(model_path: Path | None = None) -> FastAPI:
         version=__version__,
         lifespan=lifespan,
     )
+    # Outermost of the app's own layers, so the logged duration and status
+    # cover validation errors (422) and every route.
+    app.middleware("http")(log_requests)
 
     @app.get("/health", response_model=HealthResponse)
     def health(request: Request, response: Response) -> HealthResponse:

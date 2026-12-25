@@ -55,6 +55,19 @@ The container runs as a non-root user and has a Docker `HEALTHCHECK` that calls
 `/health` (`python -m ml_api.healthcheck`), so `docker ps` shows it as
 `unhealthy` if the server is down or the model could not be loaded.
 
+Each request gets one log line on stdout (`docker logs`) with the method,
+path, status, duration and a request ID:
+
+```
+2026-12-25 19:51:32,834 INFO ml_api.access: POST /predict 200 3.1ms request_id=6f1c0e...
+```
+
+The same ID comes back in the `X-Request-ID` response header. Send your own
+(letters, digits, `.`, `_` and `-`, up to 128 characters) to have it used
+instead, for example to follow one call from a load balancer into these logs.
+Anything else is replaced, so clients cannot write arbitrary text into the log.
+The `HEALTHCHECK` probe shows up as a `GET /health` line every 30 seconds.
+
 To serve a different model, mount it and point `MODEL_PATH` at it. It must have
 been trained with the same scikit-learn version as the image, or `/health`
 reports the mismatch. It must also have been trained on the API's eight
@@ -74,7 +87,8 @@ pip install -r requirements-dev.txt   # runtime + test dependencies
 python -m pytest -q
 ruff check . && ruff format --check .   # lint and formatting, as CI runs them
 PYTHONPATH=src python -m ml_api.train   # train, print metrics, save the model
-PYTHONPATH=src uvicorn ml_api.api:app   # serve it on http://127.0.0.1:8000
+PYTHONPATH=src uvicorn ml_api.api:app --log-config src/ml_api/log_config.json
+                                        # serve it on http://127.0.0.1:8000
 ```
 
 Interactive API docs are at http://127.0.0.1:8000/docs. The API loads the model

@@ -50,4 +50,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 
 # Exec form: uvicorn runs as PID 1 and receives SIGTERM from `docker stop`
 # directly, so it can finish in-flight requests before exiting.
-CMD ["uvicorn", "ml_api.api:app", "--host", "0.0.0.0", "--port", "8000"]
+# The log config replaces uvicorn's access log with the app's own, which also
+# has the request ID and duration (see src/ml_api/request_log.py).
+CMD ["uvicorn", "ml_api.api:app", "--host", "0.0.0.0", "--port", "8000", \
+     "--log-config", "src/ml_api/log_config.json"]

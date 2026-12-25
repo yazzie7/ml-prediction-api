@@ -10,6 +10,13 @@ runs, FastAPI also serves an interactive version of this reference at
 All examples assume the API is running on `http://127.0.0.1:8000` (see the
 main [README](../README.md) for Docker and local setup).
 
+Every response, errors included, has an `X-Request-ID` header. Quote it when
+reporting a problem: the server logs one line per request with that ID. To use
+your own ID, send it in the same header; it is kept if it is 1 to 128
+letters, digits, `.`, `_` or `-`, and replaced with a new one otherwise. An
+unexpected server error answers `500` with `{"detail": "Internal Server Error"}`
+and the header, and the server logs the traceback under the same ID.
+
 ## `GET /health`
 
 Reports whether a model is loaded. Use it for load-balancer and container
