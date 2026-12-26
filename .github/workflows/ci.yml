@@ -70,16 +70,19 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-          # Cache pip downloads, keyed on both requirements files.
+          # Cache pip downloads, keyed on the requirements files and the lock.
           cache: pip
           cache-dependency-path: |
             requirements.txt
             requirements-dev.txt
+            requirements.lock
 
       - name: Install dependencies
+        # -c: runtime packages at the versions locked for the Docker image,
+        # so CI tests what ships. Test tools are not locked.
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+          pip install -r requirements-dev.txt -c requirements.lock
 
       - name: Show installed versions
         run: pip list

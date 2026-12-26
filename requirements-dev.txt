@@ -3,6 +3,8 @@
 
 pytest>=8.2
 httpx>=0.27
+# Parses the requirements files in tests/test_requirements.py.
+packaging>=24.0
 
 # Linter and formatter. Pinned exactly: new ruff releases add rules, and CI
 # should not start failing on code nobody changed.

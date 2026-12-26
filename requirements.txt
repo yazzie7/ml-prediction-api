@@ -1,5 +1,7 @@
 # Runtime dependencies: everything needed to train the model and serve it.
 # Test tools live in requirements-dev.txt so the Docker image stays lean.
+# Exact versions are pinned in requirements.lock; re-lock after editing this
+# file (see "Dependencies" in the README).
 
 # Data and modelling
 pandas>=2.2

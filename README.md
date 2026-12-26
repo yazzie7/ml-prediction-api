@@ -83,7 +83,8 @@ docker run --rm -p 8000:8000 -v "$PWD/models:/models:ro" \
 ## Development
 
 ```bash
-pip install -r requirements-dev.txt   # runtime + test dependencies
+pip install -r requirements-dev.txt -c requirements.lock
+                                        # runtime + test dependencies
 python -m pytest -q
 ruff check . && ruff format --check .   # lint and formatting, as CI runs them
 PYTHONPATH=src python -m ml_api.train   # train, print metrics, save the model
@@ -133,6 +134,34 @@ can ask a deployed container which model it is using and how well it scored.
 Tests use a small synthetic dataset, so they run offline. The real dataset is
 downloaded by scikit-learn the first time `ml_api.data.load_housing_data()` is
 called and cached in `~/scikit_learn_data`.
+
+## Dependencies
+
+`requirements.txt` lists the packages the service needs, with the oldest
+version of each it is known to work with. `requirements.lock` pins every
+package, including the ones those pull in, to one exact version. The Docker
+image and CI install with `-c requirements.lock`, so an image built next month
+has the same packages as today's and CI tests the versions that ship. Without
+the lock, each build would take whatever was newest that day, and a new
+pandas or scikit-learn release could change or break the image with no change
+to the code.
+
+The lock covers Python 3.11 to 3.13 and every platform at once (uv's
+`--universal`), so where a package has dropped an older Python it holds one
+pin per version range: Python 3.11 gets an older numpy and scikit-learn than
+the image's 3.12. After editing `requirements.txt`, or to take updates,
+re-create the lock and run the tests:
+
+```bash
+pip install uv
+uv pip compile requirements.txt --universal --python-version 3.11 -o requirements.lock
+python -m pytest -q
+```
+
+`tests/test_requirements.py` fails if a package in `requirements.txt` is
+missing from the lock or locked at a version it does not allow, so a
+forgotten re-lock shows up in CI rather than in a Docker build. The test tools
+in `requirements-dev.txt` are not locked: they do not ship in the image.
 
 ## Continuous integration
 
