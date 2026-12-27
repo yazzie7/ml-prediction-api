@@ -171,6 +171,21 @@ and pull request, on Python 3.11, 3.12 (the version in the Docker image) and
 push to the same branch cancels the older run, and the workflow token can only
 read the repository.
 
+A `docker` job builds the image (downloading the dataset and training the
+model, as `docker build` always does), checks that the container runs as user
+10001, starts it, and runs `scripts/smoke.py` against it. The tests call the
+app in-process, so only this job notices a broken `Dockerfile`: a wrong `CMD`,
+a file left out of the image, or a model that cannot be loaded inside the
+container. The smoke test waits for `/health` to answer 200, calls `/model`,
+checks that an `X-Request-ID` is echoed, sends every file in
+`examples/requests` (`invalid_*.json` must get 422) and checks that
+`/predict/batch` returns the same values as one-by-one calls. It uses only the
+standard library, so you can run it against any running instance:
+
+```bash
+python scripts/smoke.py http://127.0.0.1:8000
+```
+
 A separate `lint` job runs [ruff](https://docs.astral.sh/ruff/) once:
 `ruff check` for likely bugs, unused or undefined names, import order and
 outdated syntax (rules configured in `pyproject.toml`), and

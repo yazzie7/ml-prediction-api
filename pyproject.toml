@@ -1,5 +1,6 @@
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+# scripts: so tests can import the smoke-test script (scripts/smoke.py).
+pythonpath = ["src", "scripts"]
 testpaths = ["tests"]
 
 [tool.ruff]
