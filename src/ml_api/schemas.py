@@ -123,6 +123,15 @@ class CrossValidationInfo(BaseModel):
     n_folds: int = Field(description="Number of folds")
 
 
+class FeatureImportanceInfo(BaseModel):
+    """How much the model relies on one input column."""
+
+    feature: str = Field(description="Input column name")
+    rmse_increase: float = Field(
+        description="Rise in test RMSE ($100,000s) when the column is shuffled"
+    )
+
+
 class ModelInfoResponse(BaseModel):
     """Which model is serving and how well it scored when it was trained.
 
@@ -146,6 +155,11 @@ class ModelInfoResponse(BaseModel):
     cross_validation: CrossValidationInfo | None = Field(
         default=None,
         description="Cross-validation on the training rows; null if not recorded",
+    )
+    feature_importance: list[FeatureImportanceInfo] | None = Field(
+        default=None,
+        description="Input columns by permutation importance on the test set, "
+        "most important first; null if not recorded",
     )
 
 

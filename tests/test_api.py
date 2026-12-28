@@ -309,6 +309,10 @@ def write_metadata(model_path, model_sha256=None):
         baseline_metrics={"mae": 0.9, "rmse": 1.1, "r2": 0.0},
         model_sha256=model_sha256 or file_sha256(model_path),
         cross_validation={"rmse_mean": 0.46, "rmse_std": 0.02, "n_folds": 5},
+        feature_importance=[
+            {"feature": "MedInc", "rmse_increase": 0.42},
+            {"feature": "Latitude", "rmse_increase": 0.31},
+        ],
     )
     save_metadata(metadata, model_path)
     return metadata
@@ -324,19 +328,22 @@ def test_model_info_serves_the_saved_metadata(model_path):
     assert response.json() == asdict(metadata)
 
 
-def test_model_info_supports_metadata_saved_before_cross_validation(model_path):
+@pytest.mark.parametrize("added_later", ["cross_validation", "feature_importance"])
+def test_model_info_supports_metadata_saved_before_a_field_existed(
+    model_path, added_later
+):
     """An older model.json has no such key; it must not turn into a 404 or 500."""
     write_metadata(model_path)
     path = metadata_path(model_path)
     saved = json.loads(path.read_text(encoding="utf-8"))
-    del saved["cross_validation"]
+    del saved[added_later]
     path.write_text(json.dumps(saved), encoding="utf-8")
 
     with TestClient(create_app(model_path)) as test_client:
         response = test_client.get("/model")
 
     assert response.status_code == 200
-    assert response.json() == {**saved, "cross_validation": None}
+    assert response.json() == {**saved, added_later: None}
 
 
 def test_response_schema_has_exactly_the_metadata_fields():

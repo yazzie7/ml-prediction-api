@@ -2,7 +2,8 @@
 
 Run ``python -m ml_api.train`` (with ``src`` on ``PYTHONPATH``) to train on
 the real dataset, report any rows the API would refuse to score, print
-cross-validation and test-set metrics next to a naive baseline and save the
+cross-validation and test-set metrics next to a naive baseline, rank the
+inputs by how much the model relies on them, and save the
 fitted pipeline for the API to load, with its metadata next to it. A model
 that does not clearly beat the baseline is not saved, and the command exits
 with status 1.
@@ -23,6 +24,7 @@ import sklearn
 from sklearn.base import RegressorMixin
 from sklearn.dummy import DummyRegressor
 from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.inspection import permutation_importance
 from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_error
 from sklearn.model_selection import KFold, cross_val_score
 from sklearn.pipeline import Pipeline
@@ -52,6 +54,11 @@ CV_FOLDS: int = 5
 #: Smallest cut in test RMSE, as a fraction of the baseline's, worth saving.
 #: A floor that catches broken training runs, not a target for a good model.
 MIN_IMPROVEMENT: float = 0.2
+
+#: How many times each column is shuffled when measuring its importance. The
+#: score is the average over the shuffles, so more repeats give a steadier
+#: number at the cost of one extra ``predict`` call per column per repeat.
+IMPORTANCE_REPEATS: int = 5
 
 
 @dataclass(frozen=True)
@@ -148,6 +155,56 @@ def cross_validate_rmse(
     return CrossValidationResult(tuple(float(-score) for score in scores))
 
 
+@dataclass(frozen=True)
+class FeatureImportance:
+    """How much the test RMSE rises when one input column is shuffled.
+
+    ``rmse_increase`` is in target units ($100,000). Around 0 means the model
+    does not rely on the column; a negative value means shuffling it happened
+    to help, which is noise around 0, not a sign that the column hurts.
+    """
+
+    feature: str
+    rmse_increase: float
+
+
+def feature_importances(
+    model: Pipeline,
+    X: pd.DataFrame,
+    y: pd.Series,
+    n_repeats: int = IMPORTANCE_REPEATS,
+    random_state: int = DEFAULT_RANDOM_STATE,
+) -> list[FeatureImportance]:
+    """Rank the input columns by permutation importance, most important first.
+
+    Each column of ``X`` is shuffled in turn, which breaks its link to the
+    target while keeping its distribution, and the rise in RMSE is recorded.
+    Pass the held-out test set: on training rows the score would also reward
+    columns the model merely memorized.
+
+    The columns are the pipeline's raw inputs, the ones the API accepts, so
+    an engineered feature such as bedrooms per room counts towards the
+    columns it is computed from. Correlated columns (``Latitude`` and
+    ``Longitude``, ``AveRooms`` and ``AveBedrms``) partly stand in for each
+    other, so shuffling one alone understates how much the pair matters.
+    """
+    result = permutation_importance(
+        model,
+        X,
+        y,
+        scoring="neg_root_mean_squared_error",
+        n_repeats=n_repeats,
+        random_state=random_state,
+    )
+    # The score is negated RMSE, so "original minus shuffled", which
+    # scikit-learn reports, is exactly the rise in RMSE.
+    importances = [
+        FeatureImportance(feature=str(name), rmse_increase=float(value))
+        for name, value in zip(X.columns, result.importances_mean, strict=True)
+    ]
+    return sorted(importances, key=lambda item: item.rmse_increase, reverse=True)
+
+
 def train_and_evaluate(
     split: DatasetSplit, random_state: int = DEFAULT_RANDOM_STATE
 ) -> TrainingResult:
@@ -180,12 +237,15 @@ def build_metadata(
     cross_validation: CrossValidationResult,
     split: DatasetSplit,
     model_sha256: str,
+    importances: Sequence[FeatureImportance] = (),
     trained_at: datetime | None = None,
 ) -> ModelMetadata:
     """Describe a training run: when, with what, on how much data, how well.
 
     ``trained_at`` defaults to now, in UTC, so timestamps from machines in
-    different time zones compare correctly.
+    different time zones compare correctly. ``importances`` are stored in the
+    order given (most important first, as :func:`feature_importances`
+    returns them); none means "not recorded".
     """
     trained_at = trained_at or datetime.now(UTC)
     return ModelMetadata(
@@ -199,6 +259,7 @@ def build_metadata(
         baseline_metrics=asdict(result.baseline_metrics),
         model_sha256=model_sha256,
         cross_validation=cross_validation.summary(),
+        feature_importance=[asdict(item) for item in importances] or None,
     )
 
 
@@ -216,6 +277,13 @@ def format_cross_validation(result: CrossValidationResult) -> str:
         f"{'model CV':<10} RMSE={result.rmse_mean:.3f} +/- {result.rmse_std:.3f} "
         f"({len(result.fold_rmses)} folds of the training set)"
     )
+
+
+def format_importances(importances: Sequence[FeatureImportance]) -> str:
+    """Return one line per input column, most important first."""
+    lines = ["importance (test RMSE increase when the column is shuffled)"]
+    lines += [f"  {item.feature:<10} {item.rmse_increase:+.3f}" for item in importances]
+    return "\n".join(lines)
 
 
 def improvement_fraction(text: str) -> float:
@@ -258,6 +326,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     print(format_cross_validation(cross_validation))
     print(format_metrics("baseline", result.baseline_metrics))
     print(format_metrics("model", result.metrics))
+    importances = feature_importances(result.pipeline, split.X_test, split.y_test)
+    print(format_importances(importances))
     improvement = rmse_improvement(result.metrics, result.baseline_metrics)
     if improvement < args.min_improvement:
         sys.exit(
@@ -266,7 +336,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         )
     save_model(result.pipeline, args.output)
     # Hash the file as written, so the metadata names exactly this artifact.
-    metadata = build_metadata(result, cross_validation, split, file_sha256(args.output))
+    metadata = build_metadata(
+        result, cross_validation, split, file_sha256(args.output), importances
+    )
     metadata_file = save_metadata(metadata, args.output)
     print(f"Saved model to {args.output} and its metadata to {metadata_file}")
 

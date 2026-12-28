@@ -104,6 +104,13 @@ from fold to fold, which shows whether the result depends on a lucky split. The
 cross-validation never sees. Use the CV score to compare model changes, and the
 test score only as the final estimate.
 
+Training then prints the permutation importance of each input: how much the
+test RMSE rises when that column is shuffled, most important first. It shows
+which inputs the model leans on, so a ranking that changes sharply between
+two training runs, or an input that should matter scoring 0, is worth a look.
+The ranking is saved in the metadata and served at `GET /model` (see the
+[API reference](docs/API.md#get-model) for how to read it).
+
 Before training, a `data check` line counts the dataset rows that the API
 would reject with 422 (for example more bedrooms than rooms, or a location
 outside California) and shows the first few with the reason. It runs the
@@ -124,7 +131,8 @@ Model files are pickles, so only load ones you trained yourself.
 
 Next to it, training writes `models/model.json`: when the model was trained,
 with which package and scikit-learn versions, on how many rows, its test-set
-scores and the baseline's, the cross-validation mean and spread, and the
+scores and the baseline's, the cross-validation mean and spread, the
+feature-importance ranking, and the
 SHA-256 of the model file. It is plain JSON, so you can read it without
 unpickling anything, and the hash lets
 `ml_api.model_store.load_metadata()` refuse metadata that belongs to a

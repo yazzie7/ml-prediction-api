@@ -6,19 +6,25 @@ import numpy as np
 import pandas as pd
 import pytest
 import sklearn
+from sklearn.compose import ColumnTransformer
+from sklearn.linear_model import LinearRegression
 from sklearn.model_selection import cross_val_score
+from sklearn.pipeline import make_pipeline
 
 from ml_api import __version__, data, train
 from ml_api.data import FEATURE_COLUMNS, TARGET_COLUMN, train_test_data
 from ml_api.model_store import file_sha256, load_metadata, load_model
 from ml_api.train import (
     CrossValidationResult,
+    FeatureImportance,
     RegressionMetrics,
     build_metadata,
     build_pipeline,
     cross_validate_rmse,
     evaluate,
+    feature_importances,
     format_cross_validation,
+    format_importances,
     rmse_improvement,
     train_and_evaluate,
 )
@@ -144,6 +150,7 @@ def test_main_prints_metrics_and_saves_model(
     assert "model CV" in output
     assert "baseline" in output
     assert "\nmodel  " in output
+    assert "importance (test RMSE increase" in output
     assert path.is_file()
     # load_metadata also checks that the metadata hashes to this model file.
     assert load_metadata(path).model_sha256 == file_sha256(path)
@@ -233,6 +240,7 @@ def test_build_metadata_describes_the_run(housing_frame):
     assert metadata.baseline_metrics["rmse"] == result.baseline_metrics.rmse
     assert metadata.model_sha256 == "abc123"
     assert metadata.cross_validation == cross_validation.summary()
+    assert metadata.feature_importance is None  # none passed: not recorded
 
 
 def test_build_metadata_defaults_to_now_in_utc(housing_frame):
@@ -279,3 +287,94 @@ def test_main_reports_rows_the_api_would_reject_but_still_trains(
     assert f"  row {frame.index[7]}: Longitude: " in output
     # A report, not a gate: odd census rows alone do not block a model.
     assert path.is_file()
+
+
+# --- Feature importance -----------------------------------------------------
+
+
+def test_feature_importances_rank_the_column_that_drives_the_target_first(
+    housing_frame,
+):
+    # The fixture's target is 0.4 * MedInc plus noise.
+    split = train_test_data(housing_frame)
+    pipeline = build_pipeline().fit(split.X_train, split.y_train)
+
+    importances = feature_importances(pipeline, split.X_test, split.y_test)
+
+    assert [item.feature for item in importances][0] == "MedInc"
+    assert sorted(item.feature for item in importances) == sorted(FEATURE_COLUMNS)
+    increases = [item.rmse_increase for item in importances]
+    assert increases == sorted(increases, reverse=True)
+    assert increases[0] > 10 * max(abs(value) for value in increases[1:])
+
+
+def test_columns_the_model_never_reads_score_exactly_zero(housing_frame):
+    split = train_test_data(housing_frame)
+    reads_only_income = make_pipeline(
+        ColumnTransformer([("income", "passthrough", ["MedInc"])]),
+        LinearRegression(),
+    ).fit(split.X_train, split.y_train)
+
+    importances = feature_importances(reads_only_income, split.X_test, split.y_test)
+
+    by_feature = {item.feature: item.rmse_increase for item in importances}
+    assert by_feature.pop("MedInc") > 0
+    assert set(by_feature.values()) == {0.0}
+
+
+def test_feature_importances_are_reproducible(housing_frame):
+    split = train_test_data(housing_frame)
+    pipeline = build_pipeline().fit(split.X_train, split.y_train)
+
+    first = feature_importances(pipeline, split.X_test, split.y_test)
+    second = feature_importances(pipeline, split.X_test, split.y_test)
+
+    assert first == second
+
+
+def test_format_importances_prints_one_signed_line_per_column():
+    text = format_importances(
+        [FeatureImportance("MedInc", 0.5), FeatureImportance("HouseAge", -0.0012)]
+    )
+
+    assert text.splitlines()[1:] == ["  MedInc     +0.500", "  HouseAge   -0.001"]
+
+
+def test_build_metadata_keeps_the_importance_ranking(housing_frame):
+    split = train_test_data(housing_frame)
+    importances = [FeatureImportance("MedInc", 0.5), FeatureImportance("AveRooms", 0.1)]
+
+    metadata = build_metadata(
+        train_and_evaluate(split),
+        CrossValidationResult(fold_rmses=(1.0, 2.0)),
+        split,
+        "abc123",
+        importances,
+    )
+
+    assert metadata.feature_importance == [
+        {"feature": "MedInc", "rmse_increase": 0.5},
+        {"feature": "AveRooms", "rmse_increase": 0.1},
+    ]
+
+
+def test_main_saves_importances_from_the_test_rows(
+    monkeypatch, tmp_path, housing_frame
+):
+    seen = []
+
+    def fake_importances(model, X, y):
+        seen.append(X)
+        return [FeatureImportance("Latitude", 0.2), FeatureImportance("MedInc", 0.1)]
+
+    monkeypatch.setattr(train, "load_housing_data", lambda: housing_frame)
+    monkeypatch.setattr(train, "feature_importances", fake_importances)
+
+    path = tmp_path / "model.joblib"
+    train.main(["--output", str(path)])
+
+    # Ranking order survives the JSON round trip (sort_keys sorts keys only).
+    saved = load_metadata(path).feature_importance
+    assert [item["feature"] for item in saved] == ["Latitude", "MedInc"]
+    [X] = seen
+    pd.testing.assert_frame_equal(X, train_test_data(housing_frame).X_test)

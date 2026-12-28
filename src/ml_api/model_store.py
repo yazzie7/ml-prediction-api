@@ -46,6 +46,9 @@ class ModelMetadata:
     ``cross_validation`` summarizes the fold scores on the training set
     (``rmse_mean``, ``rmse_std``, ``n_folds``). It was added after the first
     models were saved, so it is optional: ``None`` means "not recorded".
+    ``feature_importance`` is optional for the same reason: a list of
+    ``{"feature": ..., "rmse_increase": ...}`` objects, most important first,
+    measured on the test set by permutation.
     """
 
     trained_at: str
@@ -58,6 +61,7 @@ class ModelMetadata:
     baseline_metrics: dict[str, float]
     model_sha256: str
     cross_validation: dict[str, float] | None = None
+    feature_importance: list[dict[str, str | float]] | None = None
 
 
 def _write_atomically(path: Path, write: Callable[[Path], object]) -> None:

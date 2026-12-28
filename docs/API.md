@@ -41,7 +41,8 @@ once, at startup.
 Describes the model being served, from the `model.json` file that training
 writes next to the model: when it was trained, with which versions, on how
 many rows, how it scored on the held-out test set next to a
-predict-the-mean baseline, and how much its error varied in cross-validation.
+predict-the-mean baseline, how much its error varied in cross-validation,
+and which inputs it relies on most.
 
 ```bash
 curl http://127.0.0.1:8000/model
@@ -61,7 +62,17 @@ curl http://127.0.0.1:8000/model
   "metrics": {"mae": 0.31, "rmse": 0.47, "r2": 0.83},
   "baseline_metrics": {"mae": 0.91, "rmse": 1.14, "r2": 0.0},
   "model_sha256": "<64 hex characters>",
-  "cross_validation": {"rmse_mean": 0.47, "rmse_std": 0.01, "n_folds": 5}
+  "cross_validation": {"rmse_mean": 0.47, "rmse_std": 0.01, "n_folds": 5},
+  "feature_importance": [
+    {"feature": "Latitude", "rmse_increase": 0.62},
+    {"feature": "Longitude", "rmse_increase": 0.55},
+    {"feature": "MedInc", "rmse_increase": 0.31},
+    {"feature": "AveOccup", "rmse_increase": 0.12},
+    {"feature": "AveRooms", "rmse_increase": 0.04},
+    {"feature": "HouseAge", "rmse_increase": 0.03},
+    {"feature": "AveBedrms", "rmse_increase": 0.01},
+    {"feature": "Population", "rmse_increase": 0.0}
+  ]
 }
 ```
 
@@ -75,6 +86,16 @@ average error over the folds and `rmse_std` is how much it varied between
 them. A test `rmse` several `rmse_std` away from `rmse_mean` suggests the test
 split was unusually easy or hard. It is `null` for models trained before this
 score was recorded; retrain to add it.
+
+`feature_importance` lists the eight inputs, most important first, by
+permutation importance on the test set: each column is shuffled in turn (five
+times, averaged) and `rmse_increase` is how much the test RMSE rises, in
+$100,000s. A value near 0 means the model barely uses that input; a small
+negative one is noise. It measures what this model relies on, not what
+causes house prices, and two inputs that carry the same information
+(`Latitude` and `Longitude`, `AveRooms` and `AveBedrms`) partly stand in for
+each other, so each looks less important alone than the pair is. Like
+`cross_validation`, it is `null` for models trained before it was recorded.
 
 | Status | Meaning |
 | --- | --- |
