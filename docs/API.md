@@ -247,6 +247,10 @@ The model is trained on the California Housing dataset, which comes from the
   anything that happened to the housing market since.
 - **The dataset caps house values at $500,001**, so the model has never seen a
   more expensive area and will underestimate the most expensive ones.
+- **Predictions stay within the training prices.** The model clips its output
+  to the lowest and highest house value it was trained on (about $15,000 to
+  $500,001), so it never returns a negative price or one above the cap. A
+  prediction equal to either end means "at least" or "at most" that much.
 - **It is an estimate for an area**, the median over a block group, so it says
   little about any single house.
 - **It does not extrapolate.** The model is a gradient-boosted tree

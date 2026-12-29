@@ -39,6 +39,7 @@ from ml_api.data import (
     train_test_data,
 )
 from ml_api.data_checks import format_data_check, rows_rejected_by_api
+from ml_api.estimators import ClippedRegressor
 from ml_api.features import add_ratio_features
 from ml_api.model_store import (
     DEFAULT_MODEL_PATH,
@@ -105,11 +106,21 @@ class TrainingResult:
 
 
 def build_pipeline(random_state: int = DEFAULT_RANDOM_STATE) -> Pipeline:
-    """Return an unfitted preprocessing + gradient-boosting pipeline."""
+    """Return an unfitted preprocessing + gradient-boosting pipeline.
+
+    The booster is wrapped in :class:`~ml_api.estimators.ClippedRegressor`,
+    so the saved model never predicts a value outside the training targets'
+    range (no negative prices, nothing above the dataset's cap).
+    """
     return Pipeline(
         steps=[
             ("features", FunctionTransformer(add_ratio_features)),
-            ("model", HistGradientBoostingRegressor(random_state=random_state)),
+            (
+                "model",
+                ClippedRegressor(
+                    HistGradientBoostingRegressor(random_state=random_state)
+                ),
+            ),
         ]
     )
 
