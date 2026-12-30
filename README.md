@@ -132,7 +132,8 @@ Model files are pickles, so only load ones you trained yourself.
 Next to it, training writes `models/model.json`: when the model was trained,
 with which package and scikit-learn versions, on how many rows, its test-set
 scores and the baseline's, the cross-validation mean and spread, the
-feature-importance ranking, and the
+feature-importance ranking, the smallest and largest value of each input in
+the training rows, and the
 SHA-256 of the model file. It is plain JSON, so you can read it without
 unpickling anything, and the hash lets
 `ml_api.model_store.load_metadata()` refuse metadata that belongs to a

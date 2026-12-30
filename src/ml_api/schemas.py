@@ -132,6 +132,13 @@ class FeatureImportanceInfo(BaseModel):
     )
 
 
+class FeatureRangeInfo(BaseModel):
+    """The smallest and largest value one input took in the training rows."""
+
+    min: float = Field(description="Smallest training value")
+    max: float = Field(description="Largest training value")
+
+
 class ModelInfoResponse(BaseModel):
     """Which model is serving and how well it scored when it was trained.
 
@@ -160,6 +167,11 @@ class ModelInfoResponse(BaseModel):
         default=None,
         description="Input columns by permutation importance on the test set, "
         "most important first; null if not recorded",
+    )
+    feature_ranges: dict[str, FeatureRangeInfo] | None = Field(
+        default=None,
+        description="Smallest and largest value of each input in the training "
+        "rows, keyed by column; null if not recorded",
     )
 
 

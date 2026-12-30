@@ -12,7 +12,7 @@ from sklearn.model_selection import cross_val_score
 from sklearn.pipeline import make_pipeline
 
 from ml_api import __version__, data, train
-from ml_api.data import FEATURE_COLUMNS, TARGET_COLUMN, train_test_data
+from ml_api.data import FEATURE_COLUMNS, TARGET_COLUMN, DatasetSplit, train_test_data
 from ml_api.model_store import file_sha256, load_metadata, load_model
 from ml_api.train import (
     CrossValidationResult,
@@ -23,6 +23,7 @@ from ml_api.train import (
     cross_validate_rmse,
     evaluate,
     feature_importances,
+    feature_ranges,
     format_cross_validation,
     format_importances,
     rmse_improvement,
@@ -378,3 +379,51 @@ def test_main_saves_importances_from_the_test_rows(
     assert [item["feature"] for item in saved] == ["Latitude", "MedInc"]
     [X] = seen
     pd.testing.assert_frame_equal(X, train_test_data(housing_frame).X_test)
+
+
+# --- Input ranges -----------------------------------------------------------
+
+
+def test_feature_ranges_give_each_columns_min_and_max_in_order():
+    X = pd.DataFrame({"MedInc": [3.0, 1.5, 8.0], "HouseAge": [10, 52, 1]})
+
+    ranges = feature_ranges(X)
+
+    assert ranges == {
+        "MedInc": {"min": 1.5, "max": 8.0},
+        "HouseAge": {"min": 1.0, "max": 52.0},
+    }
+    assert list(ranges) == ["MedInc", "HouseAge"]
+    # Plain floats, not numpy scalars, so the metadata can be written as JSON.
+    assert all(type(v) is float for r in ranges.values() for v in r.values())
+
+
+def test_build_metadata_takes_ranges_from_the_training_rows_only(housing_frame):
+    split = train_test_data(housing_frame)
+    # Give the test rows a value far outside the training rows. Ranges drawn
+    # from the test set (or the whole frame) would pick it up.
+    X_test = split.X_test.copy()
+    X_test.iloc[0, X_test.columns.get_loc("MedInc")] = 1000.0
+    split = DatasetSplit(split.X_train, X_test, split.y_train, split.y_test)
+
+    metadata = build_metadata(
+        train_and_evaluate(split),
+        CrossValidationResult(fold_rmses=(1.0, 2.0)),
+        split,
+        "abc123",
+    )
+
+    assert metadata.feature_ranges == feature_ranges(split.X_train)
+    assert list(metadata.feature_ranges) == FEATURE_COLUMNS
+    assert metadata.feature_ranges["MedInc"]["max"] < 1000.0
+
+
+def test_main_saves_the_input_ranges(monkeypatch, tmp_path, housing_frame):
+    monkeypatch.setattr(train, "load_housing_data", lambda: housing_frame)
+    path = tmp_path / "model.joblib"
+
+    train.main(["--output", str(path)])
+
+    saved = load_metadata(path).feature_ranges
+    expected = feature_ranges(train_test_data(housing_frame).X_train)
+    assert saved == expected

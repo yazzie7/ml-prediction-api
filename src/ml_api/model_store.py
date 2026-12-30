@@ -49,6 +49,8 @@ class ModelMetadata:
     ``feature_importance`` is optional for the same reason: a list of
     ``{"feature": ..., "rmse_increase": ...}`` objects, most important first,
     measured on the test set by permutation.
+    ``feature_ranges`` maps each input column to the ``min`` and ``max`` it
+    took in the training rows; also optional, for the same reason.
     """
 
     trained_at: str
@@ -62,6 +64,7 @@ class ModelMetadata:
     model_sha256: str
     cross_validation: dict[str, float] | None = None
     feature_importance: list[dict[str, str | float]] | None = None
+    feature_ranges: dict[str, dict[str, float]] | None = None
 
 
 def _write_atomically(path: Path, write: Callable[[Path], object]) -> None:

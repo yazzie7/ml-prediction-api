@@ -313,6 +313,9 @@ def write_metadata(model_path, model_sha256=None):
             {"feature": "MedInc", "rmse_increase": 0.42},
             {"feature": "Latitude", "rmse_increase": 0.31},
         ],
+        feature_ranges={
+            column: {"min": 0.5, "max": 10.0} for column in FEATURE_COLUMNS
+        },
     )
     save_metadata(metadata, model_path)
     return metadata
@@ -328,7 +331,9 @@ def test_model_info_serves_the_saved_metadata(model_path):
     assert response.json() == asdict(metadata)
 
 
-@pytest.mark.parametrize("added_later", ["cross_validation", "feature_importance"])
+@pytest.mark.parametrize(
+    "added_later", ["cross_validation", "feature_importance", "feature_ranges"]
+)
 def test_model_info_supports_metadata_saved_before_a_field_existed(
     model_path, added_later
 ):

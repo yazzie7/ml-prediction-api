@@ -216,6 +216,22 @@ def feature_importances(
     return sorted(importances, key=lambda item: item.rmse_increase, reverse=True)
 
 
+def feature_ranges(X: pd.DataFrame) -> dict[str, dict[str, float]]:
+    """Return the smallest and largest value of each column of ``X``.
+
+    Pass the training rows: they are the values the model learned from. A
+    tree ensemble only places splits between values it has seen, so it
+    treats every value beyond the largest one alike, however far beyond it
+    is: outside these ranges the model is extrapolating flatly. The
+    result is keyed by column, in the order of ``X``, with plain floats so it
+    can be written as JSON.
+    """
+    return {
+        str(column): {"min": float(X[column].min()), "max": float(X[column].max())}
+        for column in X.columns
+    }
+
+
 def train_and_evaluate(
     split: DatasetSplit, random_state: int = DEFAULT_RANDOM_STATE
 ) -> TrainingResult:
@@ -256,7 +272,9 @@ def build_metadata(
     ``trained_at`` defaults to now, in UTC, so timestamps from machines in
     different time zones compare correctly. ``importances`` are stored in the
     order given (most important first, as :func:`feature_importances`
-    returns them); none means "not recorded".
+    returns them); none means "not recorded". The input ranges always come
+    from ``split.X_train``, the rows the model was fitted on, never the test
+    set.
     """
     trained_at = trained_at or datetime.now(UTC)
     return ModelMetadata(
@@ -271,6 +289,7 @@ def build_metadata(
         model_sha256=model_sha256,
         cross_validation=cross_validation.summary(),
         feature_importance=[asdict(item) for item in importances] or None,
+        feature_ranges=feature_ranges(split.X_train),
     )
 
 

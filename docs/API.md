@@ -72,11 +72,21 @@ curl http://127.0.0.1:8000/model
     {"feature": "HouseAge", "rmse_increase": 0.03},
     {"feature": "AveBedrms", "rmse_increase": 0.01},
     {"feature": "Population", "rmse_increase": 0.0}
-  ]
+  ],
+  "feature_ranges": {
+    "MedInc": {"min": 0.4999, "max": 15.0001},
+    "HouseAge": {"min": 1.0, "max": 52.0},
+    "AveRooms": {"min": 0.846, "max": 141.909},
+    "AveBedrms": {"min": 0.333, "max": 34.067},
+    "Population": {"min": 3.0, "max": 35682.0},
+    "AveOccup": {"min": 0.692, "max": 1243.333},
+    "Latitude": {"min": 32.54, "max": 41.95},
+    "Longitude": {"min": -124.35, "max": -114.31}
+  }
 }
 ```
 
-(The scores above are illustrative; the real ones come from your training run.)
+(The scores and ranges above are illustrative; the real ones come from your training run.)
 MAE and RMSE are in the target's units of $100,000, so an MAE of 0.31 means
 predictions are off by about $31,000 on average. `model_sha256` is the hash
 of the model file, so two deployments can be checked to serve the same model.
@@ -96,6 +106,18 @@ causes house prices, and two inputs that carry the same information
 (`Latitude` and `Longitude`, `AveRooms` and `AveBedrms`) partly stand in for
 each other, so each looks less important alone than the pair is. Like
 `cross_validation`, it is `null` for models trained before it was recorded.
+
+`feature_ranges` gives the smallest and largest value of each input in the
+rows the model was fitted on. They are not the limits `/predict` enforces
+(see the field table below): a request can be valid and still lie outside
+them. The model's trees only split between values they have seen, so beyond
+these ranges it treats a value like the nearest one it learned from, however
+much further out the input is, and its prediction is an extrapolation
+rather than something the training data supports. Most inputs have a few
+extreme rows (an `AveOccup` above 1,000 is a block group of dormitories or
+similar), so the ranges are wide; an input outside them is rare and worth
+treating with suspicion. It is `null` for models trained before it was
+recorded.
 
 | Status | Meaning |
 | --- | --- |
