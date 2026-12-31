@@ -17,7 +17,13 @@ import pytest
 from fastapi.routing import APIRoute
 
 from ml_api.api import create_app
-from ml_api.schemas import MAX_BATCH_SIZE, HouseFeatures, ModelInfoResponse
+from ml_api.schemas import (
+    MAX_BATCH_SIZE,
+    BatchPredictionResponse,
+    HouseFeatures,
+    ModelInfoResponse,
+    PredictionResponse,
+)
 
 API_DOC = Path(__file__).resolve().parent.parent / "docs" / "API.md"
 
@@ -111,3 +117,19 @@ def test_model_example_matches_the_response_schema(doc_text):
     # A round trip through the schema drops unknown keys, fills in missing
     # optional ones and rejects wrong types, so equality rules out all three.
     assert ModelInfoResponse(**example).model_dump() == example
+
+
+@pytest.mark.parametrize(
+    ("heading", "schema"),
+    [
+        ("## `POST /predict`", PredictionResponse),
+        ("## `POST /predict/batch`", BatchPredictionResponse),
+    ],
+)
+def test_prediction_examples_match_the_response_schema(doc_text, heading, schema):
+    section = doc_text.split(heading + "\n", 1)[1].split("\n## ", 1)[0]
+    # The first JSON block after "**200 OK**" is the success example.
+    success = section.split("**200 OK**", 1)[1]
+    example = json.loads(success.split("```json\n", 1)[1].split("```", 1)[0])
+
+    assert schema(**example).model_dump() == example

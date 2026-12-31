@@ -116,7 +116,8 @@ much further out the input is, and its prediction is an extrapolation
 rather than something the training data supports. Most inputs have a few
 extreme rows (an `AveOccup` above 1,000 is a block group of dormitories or
 similar), so the ranges are wide; an input outside them is rare and worth
-treating with suspicion. It is `null` for models trained before it was
+treating with suspicion; `/predict` and `/predict/batch` name such inputs in
+`outside_training_range`. It is `null` for models trained before it was
 recorded.
 
 | Status | Meaning |
@@ -182,14 +183,27 @@ print(response.json()["median_house_value"])
 
 ### Responses
 
-**200 OK**: the prediction, in US dollars.
+**200 OK**: the prediction, in US dollars, and the inputs that lie outside
+the values the model was trained on.
 
 ```json
-{"median_house_value": 415000.0}
+{"median_house_value": 415000.0, "outside_training_range": []}
 ```
 
 The number above only shows the shape; the actual value depends on the
 trained model.
+
+`outside_training_range` names, in field order, each input that is below
+the smallest or above the largest value of that input in the training rows
+(the `feature_ranges` of [`GET /model`](#get-model); a value equal to either
+end counts as seen). For example, a `HouseAge` of 90 in a model trained on
+ages up to 52 gives `["HouseAge"]`. The request is still answered: the
+value is valid, but for that input the model treats it like the nearest
+value it learned from, so the prediction is an extrapolation and deserves
+less trust. An empty list means every input is inside the ranges. `null`
+means the server could not check, because the model's metadata is missing
+(`GET /model` answers 404) or was written before ranges were recorded;
+retrain to add them.
 
 **422 Unprocessable Entity**: the body is not valid JSON, a field is missing,
 unknown or out of range. `detail` lists every problem, and `loc` names the
@@ -249,8 +263,16 @@ curl -X POST http://127.0.0.1:8000/predict/batch \
 `instances`, so the *n*-th value belongs to the *n*-th row.
 
 ```json
-{"median_house_values": [415000.0, 72000.0]}
+{
+  "median_house_values": [415000.0, 72000.0],
+  "outside_training_range": [[], ["AveOccup"]]
+}
 ```
+
+`outside_training_range` has one entry per row, in the same order, each
+meaning what it means for [`POST /predict`](#responses): a list of inputs
+outside the training ranges, or `null` for every row when the server has no
+ranges to check against.
 
 **422 Unprocessable Entity**: the whole batch is rejected if any row is
 invalid, the list is empty or longer than 1000, or the body is not an object
@@ -279,7 +301,8 @@ The model is trained on the California Housing dataset, which comes from the
   ensemble, and trees predict the same value for every input beyond the
   largest one they were trained on. House age, for example, is capped at
   52 years in the data, so a 90-year-old block group is treated like a
-  52-year-old one. The API accepts such values but they add no information.
+  52-year-old one. The API accepts such values but they add no information,
+  and names them in each response's `outside_training_range`.
 
 `GET /model` shows the served model's error on the held-out test set next to
 a predict-the-mean baseline; `PYTHONPATH=src python -m ml_api.train` prints

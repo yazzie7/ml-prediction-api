@@ -74,7 +74,11 @@ def test_predict_returns_dollar_value_from_model(client, pipeline):
 
     assert response.status_code == 200
     expected = predict_value(pipeline, HouseFeatures(**EXAMPLE))
-    assert response.json() == {"median_house_value": pytest.approx(expected)}
+    # This client's model has no metadata, so the ranges are unknown (null).
+    assert response.json() == {
+        "median_house_value": pytest.approx(expected),
+        "outside_training_range": None,
+    }
 
 
 def test_predict_value_converts_target_units_to_dollars():
@@ -220,7 +224,10 @@ def test_batch_matches_single_predictions_in_request_order(client, pipeline):
 
     assert response.status_code == 200
     expected = [predict_value(pipeline, HouseFeatures(**row)) for row in rows]
-    assert response.json() == {"median_house_values": pytest.approx(expected)}
+    assert response.json() == {
+        "median_house_values": pytest.approx(expected),
+        "outside_training_range": [None, None, None],
+    }
     values = response.json()["median_house_values"]
     assert values[0] != values[1]  # otherwise the order check proves nothing
 
@@ -383,3 +390,70 @@ def test_model_info_503_without_model(client_without_model):
 
     assert response.status_code == 503
     assert "missing.joblib" in response.json()["detail"]
+
+
+# --- Inputs outside the training ranges -------------------------------------
+
+
+#: A valid row with every input inside the ranges served by client_with_ranges.
+IN_RANGE = {**EXAMPLE, "HouseAge": 5.0, "Population": 5.0}
+
+
+@pytest.fixture
+def client_with_ranges(model_path):
+    """A client whose metadata says inputs were seen between 0.5 and 10.
+
+    Latitude and Longitude get California-sized ranges instead, since the
+    API would reject any location between 0.5 and 10.
+    """
+    write_metadata(model_path)
+    path = metadata_path(model_path)
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    saved["feature_ranges"]["Latitude"] = {"min": 32.5, "max": 42.0}
+    saved["feature_ranges"]["Longitude"] = {"min": -124.5, "max": -114.0}
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    with TestClient(create_app(model_path)) as test_client:
+        yield test_client
+
+
+def test_predict_flags_nothing_for_a_row_inside_the_ranges(client_with_ranges):
+    response = client_with_ranges.post("/predict", json=IN_RANGE)
+
+    assert response.status_code == 200
+    # Empty list, not null: the row was checked and nothing is outside.
+    assert response.json()["outside_training_range"] == []
+
+
+def test_predict_names_each_input_outside_the_ranges(client_with_ranges):
+    row = {**IN_RANGE, "MedInc": 12.0, "Population": 0.0}
+
+    response = client_with_ranges.post("/predict", json=row)
+
+    # Still a 200 with a prediction: unusual is not invalid.
+    assert response.status_code == 200
+    assert isinstance(response.json()["median_house_value"], float)
+    assert response.json()["outside_training_range"] == ["MedInc", "Population"]
+
+
+def test_batch_flags_each_row_separately_in_request_order(client_with_ranges):
+    rows = [IN_RANGE, {**IN_RANGE, "AveOccup": 50.0}, IN_RANGE]
+
+    response = client_with_ranges.post("/predict/batch", json={"instances": rows})
+
+    assert response.status_code == 200
+    assert response.json()["outside_training_range"] == [[], ["AveOccup"], []]
+
+
+def test_ranges_are_unknown_for_metadata_saved_before_they_existed(model_path):
+    write_metadata(model_path)
+    path = metadata_path(model_path)
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    del saved["feature_ranges"]
+    path.write_text(json.dumps(saved), encoding="utf-8")
+
+    with TestClient(create_app(model_path)) as test_client:
+        single = test_client.post("/predict", json=EXAMPLE)
+        batch = test_client.post("/predict/batch", json={"instances": [EXAMPLE] * 2})
+
+    assert single.json()["outside_training_range"] is None
+    assert batch.json()["outside_training_range"] == [None, None]

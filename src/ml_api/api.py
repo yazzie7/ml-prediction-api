@@ -15,6 +15,10 @@ was trained, its test scores, the model file's hash). The metadata is
 informational: if it is missing or belongs to another model file, predictions
 still work and only ``/model`` answers 404 with the reason.
 
+Each prediction also lists the inputs that lie outside the range of values
+the model was trained on (see :mod:`ml_api.ranges`), or ``null`` when the
+metadata holding those ranges could not be loaded.
+
 Every response has an ``X-Request-ID`` header and every request one line in
 the ``ml_api.access`` log (see :mod:`ml_api.request_log`).
 """
@@ -40,6 +44,7 @@ from ml_api.model_store import (
     load_metadata,
     load_model,
 )
+from ml_api.ranges import FeatureRanges, columns_outside_ranges
 from ml_api.request_log import log_requests
 from ml_api.schemas import (
     BatchPredictionRequest,
@@ -140,7 +145,10 @@ def create_app(model_path: Path | None = None) -> FastAPI:
     def predict(features: HouseFeatures, request: Request) -> PredictionResponse:
         """Predict the median house value for one block group."""
         model = loaded_model(request)
-        return PredictionResponse(median_house_value=predict_value(model, features))
+        return PredictionResponse(
+            median_house_value=predict_value(model, features),
+            outside_training_range=flag_rows([features], training_ranges(request))[0],
+        )
 
     @app.post("/predict/batch", response_model=BatchPredictionResponse)
     def predict_batch(
@@ -149,7 +157,8 @@ def create_app(model_path: Path | None = None) -> FastAPI:
         """Predict median house values for up to ``MAX_BATCH_SIZE`` block groups."""
         model = loaded_model(request)
         return BatchPredictionResponse(
-            median_house_values=predict_values(model, batch.instances)
+            median_house_values=predict_values(model, batch.instances),
+            outside_training_range=flag_rows(batch.instances, training_ranges(request)),
         )
 
     return app
@@ -175,6 +184,26 @@ def predict_values(model: Pipeline, rows: Sequence[HouseFeatures]) -> list[float
     """
     frame = pd.DataFrame([row.model_dump() for row in rows], columns=FEATURE_COLUMNS)
     return [float(value) * TARGET_UNIT_USD for value in model.predict(frame)]
+
+
+def training_ranges(request: Request) -> FeatureRanges | None:
+    """Return the served model's training ranges, or ``None`` if unknown."""
+    metadata = request.app.state.metadata
+    return metadata.feature_ranges if metadata is not None else None
+
+
+def flag_rows(
+    rows: Sequence[HouseFeatures], ranges: FeatureRanges | None
+) -> list[list[str] | None]:
+    """Return, per row, the inputs outside the training ranges.
+
+    Every entry is ``None`` when the ranges are unknown (no metadata, or
+    metadata written before ranges were recorded): an empty list would claim
+    the row was checked and found inside them.
+    """
+    if ranges is None:
+        return [None] * len(rows)
+    return [columns_outside_ranges(row.model_dump(), ranges) for row in rows]
 
 
 def predict_value(model: Pipeline, features: HouseFeatures) -> float:

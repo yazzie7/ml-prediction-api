@@ -45,6 +45,12 @@ curl -X POST http://127.0.0.1:8000/predict \
 To score many block groups at once, send up to 1000 of them to
 `POST /predict/batch` as `{"instances": [...]}`.
 
+Every prediction also comes with `outside_training_range`: the inputs whose
+value lies outside anything the model saw in training (for example
+`["HouseAge"]` for a 90-year-old block group when the data stops at 52).
+The request is still answered, but for those inputs the model can only
+extrapolate, so treat the number with more caution.
+
 Every endpoint, field, unit, error response and the limits of the model's
 predictions are described in the [API reference](docs/API.md).
 More request bodies, including ones the API rejects and why, are in

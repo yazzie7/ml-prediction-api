@@ -105,6 +105,12 @@ class PredictionResponse(BaseModel):
     median_house_value: float = Field(
         description="Predicted median house value in US dollars"
     )
+    outside_training_range: list[str] | None = Field(
+        default=None,
+        description="Inputs whose value lies outside the range seen in training, "
+        "where the model extrapolates; empty if none, null if the served model "
+        "has no recorded ranges",
+    )
 
 
 class BatchPredictionResponse(BaseModel):
@@ -112,6 +118,10 @@ class BatchPredictionResponse(BaseModel):
 
     median_house_values: list[float] = Field(
         description="Predicted median house values in US dollars, in request order"
+    )
+    outside_training_range: list[list[str] | None] = Field(
+        description="Per row, in request order, the inputs outside the range "
+        "seen in training (as for /predict)",
     )
 
 
